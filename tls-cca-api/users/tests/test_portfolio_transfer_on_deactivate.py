@@ -2,6 +2,7 @@
 import pytest
 from django.contrib.auth import get_user_model
 
+from audit.models import AuditEvent
 from crm.models import Portfolio
 from crm.services.portfolio_services import create_portfolio_for_commercial
 from users.services.user_service import deactivate_user
@@ -36,6 +37,12 @@ class TestSoftDeleteTransfersPortfolios:
         # Portfolios moved to the successor
         assert Portfolio.objects.filter(commercial=successor).count() == 2
         assert Portfolio.objects.filter(commercial=leaving).count() == 0
+        event = AuditEvent.objects.filter(action="portfolio.assign").latest("occurred_at")
+        assert event.actor_user is None
+        assert event.metadata["system_actor"]["source"] == (
+            "crm.signals.transfer_portfolios_on_user_deactivated"
+        )
+        assert event.metadata["system_actor"]["permissions"] == ["portfolio.transfer"]
 
     def test_deactivation_without_transfer_keeps_portfolios(self, leaving):
         create_portfolio_for_commercial(leaving)

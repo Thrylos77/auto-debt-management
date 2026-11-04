@@ -1,5 +1,6 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
+from core.admin import SensitiveReadOnlyAdmin, SensitiveReadOnlyAdminMixin
 from simple_history.admin import SimpleHistoryAdmin
 
 from .models import (
@@ -15,7 +16,7 @@ from .models import (
 
 
 @admin.register(User)
-class CustomUserAdmin(SimpleHistoryAdmin, UserAdmin):
+class CustomUserAdmin(SensitiveReadOnlyAdminMixin, SimpleHistoryAdmin, UserAdmin):
     list_display = (
         "username",
         "email",
@@ -46,7 +47,7 @@ class UserPreferenceAdmin(admin.ModelAdmin):
 
 
 @admin.register(UserSecurityProfile)
-class UserSecurityProfileAdmin(admin.ModelAdmin):
+class UserSecurityProfileAdmin(SensitiveReadOnlyAdmin):
     list_display = (
         "user",
         "two_factor_enabled",
@@ -60,7 +61,7 @@ class UserSecurityProfileAdmin(admin.ModelAdmin):
 
 
 @admin.register(UserSession)
-class UserSessionAdmin(admin.ModelAdmin):
+class UserSessionAdmin(SensitiveReadOnlyAdmin):
     list_display = (
         "user",
         "created_at",
@@ -75,19 +76,19 @@ class UserSessionAdmin(admin.ModelAdmin):
 
 
 @admin.register(TwoFASetup)
-class TwoFASetupAdmin(admin.ModelAdmin):
+class TwoFASetupAdmin(SensitiveReadOnlyAdmin):
     list_display = ("user", "created_at", "expires_at", "attempts", "used_at")
     readonly_fields = tuple(field.name for field in TwoFASetup._meta.fields)
 
 
 @admin.register(TwoFAChallenge)
-class TwoFAChallengeAdmin(admin.ModelAdmin):
+class TwoFAChallengeAdmin(SensitiveReadOnlyAdmin):
     list_display = ("user", "created_at", "expires_at", "attempts", "used_at")
     readonly_fields = tuple(field.name for field in TwoFAChallenge._meta.fields)
 
 
 @admin.register(AccountInvitation)
-class AccountInvitationAdmin(admin.ModelAdmin):
+class AccountInvitationAdmin(SensitiveReadOnlyAdmin):
     list_display = ("user", "created_at", "expires_at", "attempts", "used_at", "created_by")
     list_filter = ("used_at",)
     search_fields = ("user__username", "user__email")
@@ -95,7 +96,7 @@ class AccountInvitationAdmin(admin.ModelAdmin):
 
 
 @admin.register(PasswordResetChallenge)
-class PasswordResetChallengeAdmin(admin.ModelAdmin):
+class PasswordResetChallengeAdmin(SensitiveReadOnlyAdmin):
     list_display = (
         "user",
         "purpose",

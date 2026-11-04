@@ -1,8 +1,10 @@
 from django.contrib import admin
+
+from core.admin import SensitiveReadOnlyAdmin, SensitiveReadOnlyInline
 from .models import Customer, CustomerAddress, PhysicalPersonDetail, MoralPersonDetail, Portfolio, PortfolioTransfer
 
 # Les inlines permettent d'éditer les détails directement depuis la page Customer.
-class PhysicalPersonDetailInline(admin.StackedInline):
+class PhysicalPersonDetailInline(SensitiveReadOnlyInline, admin.StackedInline):
     model = PhysicalPersonDetail
     can_delete = False
     verbose_name_plural = 'Physical Person Details'
@@ -10,13 +12,13 @@ class PhysicalPersonDetailInline(admin.StackedInline):
     # Cela nécessite un peu de JavaScript pour une expérience dynamique.
     classes = ('collapse', 'physical-inline')
 
-class MoralPersonDetailInline(admin.StackedInline):
+class MoralPersonDetailInline(SensitiveReadOnlyInline, admin.StackedInline):
     model = MoralPersonDetail
     can_delete = False
     verbose_name_plural = 'Moral Person Details'
     classes = ('collapse', 'moral-inline')
 
-class CustomerAddressInline(admin.TabularInline):
+class CustomerAddressInline(SensitiveReadOnlyInline, admin.TabularInline):
     model = CustomerAddress
     extra = 0
     fields = (
@@ -34,7 +36,7 @@ class CustomerAddressInline(admin.TabularInline):
     )
 
 @admin.register(Customer)
-class CustomerAdmin(admin.ModelAdmin):
+class CustomerAdmin(SensitiveReadOnlyAdmin):
     list_display = (
         'id',
         'display_name',
@@ -90,7 +92,7 @@ class CustomerAdmin(admin.ModelAdmin):
         return super().get_form(request, obj, **kwargs)
 
 @admin.register(CustomerAddress)
-class CustomerAddressAdmin(admin.ModelAdmin):
+class CustomerAddressAdmin(SensitiveReadOnlyAdmin):
     list_display = (
         'customer',
         'address_type',
@@ -113,23 +115,23 @@ class CustomerAddressAdmin(admin.ModelAdmin):
     )
 
 @admin.register(PhysicalPersonDetail)
-class PhysicalPersonDetailAdmin(admin.ModelAdmin):
+class PhysicalPersonDetailAdmin(SensitiveReadOnlyAdmin):
     list_display = ('customer', 'first_name', 'last_name', 'id_document_number')
     search_fields = ('first_name', 'last_name', 'id_document_number')
 
 @admin.register(MoralPersonDetail)
-class MoralPersonDetailAdmin(admin.ModelAdmin):
+class MoralPersonDetailAdmin(SensitiveReadOnlyAdmin):
     list_display = ('customer', 'business_name', 'registration_number')
     search_fields = ('business_name', 'registration_number')
 
 @admin.register(Portfolio)
-class PortfolioAdmin(admin.ModelAdmin):
+class PortfolioAdmin(SensitiveReadOnlyAdmin):
     list_display = ('ref', 'commercial', 'balance', 'active', 'created_at')
     search_fields = ('ref', 'commercial__username', 'commercial__first_name', 'commercial__last_name')
     readonly_fields = ('created_at',)
 
 @admin.register(PortfolioTransfer)
-class PortfolioTransferAdmin(admin.ModelAdmin):
+class PortfolioTransferAdmin(SensitiveReadOnlyAdmin):
     list_display = ('portfolio', 'from_commercial', 'to_commercial', 'transferred_by', 'transferred_at')
     list_filter = ('transferred_at',)
     search_fields = ('portfolio__ref', 'from_commercial__username', 'to_commercial__username')

@@ -3,6 +3,7 @@
 from rest_framework import serializers
 
 from core.mixins.serializers import HistoricalChangesMixin
+from crm.services.customer_services import can_create_sale_for_customer
 from .models import CreditSale, CreditSaleStatus
 
 
@@ -37,6 +38,15 @@ class CreditSaleSerializer(serializers.ModelSerializer):
             'portfolio_name',
             'status',
         )
+
+    def validate_customer(self, customer):
+        request = self.context.get("request")
+        actor = getattr(request, "user", None)
+        if not can_create_sale_for_customer(actor, customer):
+            raise serializers.ValidationError(
+                "You cannot create a sale for a customer outside your portfolio scope."
+            )
+        return customer
 
     def create(self, validated_data):
         # Automatically set the commercial to the user making the request

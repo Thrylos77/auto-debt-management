@@ -8,6 +8,9 @@ PERMISSIONS = (
         code='debt.view', label='View a debt'
     ),
     PermissionDefinition(
+        code='debt.list_all', label='View debts across all commercial portfolios'
+    ),
+    PermissionDefinition(
         code='debt.create', label='Create a debt'
     ),
     PermissionDefinition(
@@ -32,6 +35,9 @@ PERMISSIONS = (
         code='term.view', label='View a term'
     ),
     PermissionDefinition(
+        code='term.list_all', label='View terms across all commercial portfolios'
+    ),
+    PermissionDefinition(
         code='term.create', label='Create a term'
     ),
     PermissionDefinition(
@@ -53,7 +59,13 @@ PERMISSIONS = (
         code='recovery.view', label='View a recovery'
     ),
     PermissionDefinition(
+        code='recovery.list_all', label='View recoveries across all commercial portfolios'
+    ),
+    PermissionDefinition(
         code='recovery.create', label='Create a recovery'
+    ),
+    PermissionDefinition(
+        code='recovery.create_all', label='Create recoveries across all commercial portfolios'
     ),
     PermissionDefinition(
         code='recovery.update', label='Update a recovery'

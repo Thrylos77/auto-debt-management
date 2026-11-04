@@ -4,6 +4,8 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
+from rbac.services.permission_resolver import PermissionResolver
+
 from vehicles.models import VehicleImage, VehiclePriceHistory, VehicleUnit
 
 
@@ -109,11 +111,43 @@ class VehicleUnitSerializer(serializers.ModelSerializer):
             "updated_at",
         )
 
+    def _actor_has_permission(self, code):
+        request = self.context.get("request")
+        actor = getattr(request, "user", None)
+        if not getattr(actor, "is_authenticated", False):
+            return False
+        return bool(actor.is_superuser or PermissionResolver.has(actor, code))
+
+    def get_fields(self):
+        fields = super().get_fields()
+        can_view_cost = self._actor_has_permission("vehicle.view_acquisition_cost")
+        can_manage_cost = self._actor_has_permission("vehicle.manage_acquisition_cost")
+        acquisition_cost = fields["acquisition_cost"]
+        if can_view_cost and can_manage_cost:
+            pass
+        elif can_view_cost:
+            acquisition_cost.read_only = True
+        else:
+            # Keep the input field so unauthorized writes return an explicit
+            # validation error, but never expose its value in representations.
+            acquisition_cost.write_only = True
+        return fields
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         if self.instance is not None:
             self.fields["current_price"].read_only = True
             self.fields["currency"].read_only = True
+
+    def validate(self, attrs):
+        if (
+            "acquisition_cost" in self.initial_data
+            and not self._actor_has_permission("vehicle.manage_acquisition_cost")
+        ):
+            raise serializers.ValidationError(
+                {"acquisition_cost": "You do not have permission to set or change acquisition cost."}
+            )
+        return attrs
 
     def validate_currency(self, value):
         value = value.strip().upper()

@@ -177,7 +177,6 @@ ROLES = (
             "user.change_own_password",
             "customer.list",
             "customer.view",
-            "customer.list_all",
         ),
         is_system=False,
         is_assignable=True,

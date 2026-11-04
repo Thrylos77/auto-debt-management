@@ -5,6 +5,7 @@ from django.db.models import OuterRef, Subquery
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
+from core.security import create_system_actor
 from core.events import (
     customer_activated,
     customer_created,
@@ -115,6 +116,11 @@ def update_customer(
     request=None,
 ) -> Customer:
     """Update customer data while keeping lifecycle fields service-controlled."""
+    if not CustomerPolicy.can_update(actor, instance):
+        raise PermissionDenied(
+            "You do not have permission to update this customer in the current portfolio scope."
+        )
+
     for internal_field in (
         "is_active",
         "lifecycle_status",
@@ -402,7 +408,11 @@ def auto_deactivate_inactive_customers() -> tuple[int, int]:
     for customer in Customer.objects.filter(pk__in=customer_ids_to_deactivate):
         deactivate_customer(
             customer,
-            actor=None,
+            actor=create_system_actor(
+                source="crm.auto_deactivate_inactive_customers",
+                reason="Automatic inactivity policy",
+                permissions={"customer.deactivate"},
+            ),
             reason="Automatic inactivity policy",
         )
         deactivated_count += 1
@@ -410,13 +420,39 @@ def auto_deactivate_inactive_customers() -> tuple[int, int]:
     return total_checked, deactivated_count
 
 
-def get_customers_for_user(user) -> models.QuerySet[Customer]:
-    """Return customers inside the authenticated user's CRM scope."""
-    if user.is_authenticated:
-        if user.is_superuser or PermissionResolver.has(user, "customer.list_all"):
-            return Customer.objects.all().order_by("id")
-        return Customer.objects.filter(
-            portfolio__commercial=user,
-        ).order_by("id")
+def get_customers_for_user(
+    user,
+    *,
+    include_global_read: bool = False,
+) -> models.QuerySet[Customer]:
+    """Return customers in the actor's write scope or explicitly requested read scope.
 
-    return Customer.objects.none()
+    Global list permission is applied only when a read-only caller opts in.
+    Mutation endpoints must use the default (portfolio-owned) scope.
+    """
+    if not getattr(user, "is_authenticated", False):
+        return Customer.objects.none()
+    if user.is_superuser:
+        return Customer.objects.all().order_by("id")
+    if include_global_read and PermissionResolver.has(user, "customer.list_all"):
+        return Customer.objects.all().order_by("id")
+    return Customer.objects.filter(
+        portfolio__commercial=user,
+    ).order_by("id")
+
+
+
+def can_create_sale_for_customer(actor, customer: Customer) -> bool:
+    """Check the write scope for creating a sale against a customer.
+
+    The read-only ``customer.list_all`` permission does not grant cross-portfolio
+    write access. That requires the separate ``creditsale.create_all`` grant.
+    """
+    if not getattr(actor, "is_authenticated", False):
+        return False
+    if actor.is_superuser or PermissionResolver.has(actor, "creditsale.create_all"):
+        return True
+    return bool(
+        customer.portfolio_id is not None
+        and customer.portfolio.commercial_id == actor.pk
+    )

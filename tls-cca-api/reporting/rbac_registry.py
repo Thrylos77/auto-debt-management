@@ -17,10 +17,18 @@ PERMISSIONS = (
     ),
     PermissionDefinition(
         code="reporting_aging.view",
-        label="View aging balance report",
+        label="View aging balance report within assigned portfolio scope",
+    ),
+    PermissionDefinition(
+        code="reporting_aging.view_all",
+        label="View aging balance report across all portfolios",
     ),
     PermissionDefinition(
         code="reporting_evolution.view",
-        label="View recovery evolution",
+        label="View recovery evolution within assigned portfolio scope",
+    ),
+    PermissionDefinition(
+        code="reporting_evolution.view_all",
+        label="View recovery evolution across all portfolios",
     ),
 )

@@ -10,6 +10,12 @@ from .models import *
 from .serializers import *
 from .filters import DebtFilter, TermFilter, RecoveryFilter
 from .services import debt_services
+from .services.access_scope import (
+    get_debts_for_user,
+    get_recoveries_for_user,
+    get_sales_scope,
+    get_terms_for_user,
+)
 
 # Debts viewsets
 @extend_schema(tags=["Debts"])
@@ -23,6 +29,13 @@ class DebtViewSet(AutoPermissionMixin, viewsets.ModelViewSet):
     serializer_class = DebtSerializer
     filter_backends = [DjangoFilterBackend]
     filterset_class = DebtFilter
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return Debt.objects.none()
+        return get_debts_for_user(
+            self.request.user, include_global_read=getattr(self, "action", None) in {"list", "retrieve"}
+        )
 
 @extend_schema(tags=["Debts"])
 class DebtStatusUpdateView(AutoPermissionMixin, views.APIView):
@@ -64,6 +77,13 @@ class TermViewSet(AutoPermissionMixin, viewsets.ModelViewSet):
     filter_backends = [DjangoFilterBackend]
     filterset_class = TermFilter
 
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return Term.objects.none()
+        return get_terms_for_user(
+            self.request.user, include_global_read=getattr(self, "action", None) in {"list", "retrieve"}
+        )
+
 # Recoveries viewsets
 @extend_schema(tags=["Recoveries"])
 class RecoveryViewSet(AutoPermissionMixin, viewsets.ModelViewSet):
@@ -80,6 +100,13 @@ class RecoveryViewSet(AutoPermissionMixin, viewsets.ModelViewSet):
     filter_backends = [DjangoFilterBackend]
     filterset_class = RecoveryFilter
 
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return Recovery.objects.none()
+        return get_recoveries_for_user(
+            self.request.user, include_global_read=getattr(self, "action", None) in {"list", "retrieve"}
+        )
+
 
 """ Historical ViewSets """
 @extend_schema(tags=["Debts"])
@@ -94,7 +121,13 @@ class DebtHistoryViewSet(AutoPermissionMixin, viewsets.ReadOnlyModelViewSet):
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
             return self.queryset
-        return Debt.history.all().order_by("-history_date")
+        scoped_sale_ids = get_sales_scope(
+            self.request.user,
+            global_permission="debt.list_all",
+        ).values_list("pk", flat=True)
+        return Debt.history.model.objects.filter(
+            sale_id__in=scoped_sale_ids
+        ).order_by("-history_date")
 
 @extend_schema(tags=["Terms"])
 class TermHistoryViewSet(AutoPermissionMixin, viewsets.ReadOnlyModelViewSet):
@@ -108,7 +141,13 @@ class TermHistoryViewSet(AutoPermissionMixin, viewsets.ReadOnlyModelViewSet):
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
             return self.queryset
-        return Term.history.all().order_by("-history_date")
+        scoped_sale_ids = get_sales_scope(
+            self.request.user,
+            global_permission="term.list_all",
+        ).values_list("pk", flat=True)
+        return Term.history.model.objects.filter(
+            debt__sale_id__in=scoped_sale_ids
+        ).order_by("-history_date")
 
 @extend_schema(tags=["Recoveries"])
 class RecoveryHistoryViewSet(AutoPermissionMixin, viewsets.ReadOnlyModelViewSet):
@@ -118,3 +157,14 @@ class RecoveryHistoryViewSet(AutoPermissionMixin, viewsets.ReadOnlyModelViewSet)
     queryset = Recovery.history.none()
     resource = "recovery_history"
     serializer_class = HistoricalRecoverySerializer
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return self.queryset
+        scoped_sale_ids = get_sales_scope(
+            self.request.user,
+            global_permission="recovery.list_all",
+        ).values_list("pk", flat=True)
+        return Recovery.history.model.objects.filter(
+            term__debt__sale_id__in=scoped_sale_ids
+        ).order_by("-history_date")

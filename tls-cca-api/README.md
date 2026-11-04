@@ -32,7 +32,7 @@ These instructions will get you a copy of the project up and running on your loc
 2. **Install dependencies using Poetry:**
 
    ```bash
-   poetry install
+   poetry install --with dev
    ```
 3. **Create a `.env` file:**
 

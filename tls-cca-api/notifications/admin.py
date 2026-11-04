@@ -1,5 +1,7 @@
 from django.contrib import admin
 
+from core.admin import SensitiveReadOnlyAdmin
+
 from notifications.models import (
     Notification,
     NotificationDelivery,
@@ -9,7 +11,7 @@ from notifications.models import (
 
 
 @admin.register(Notification)
-class NotificationAdmin(admin.ModelAdmin):
+class NotificationAdmin(SensitiveReadOnlyAdmin):
     list_display = (
         "id",
         "user",
@@ -24,7 +26,7 @@ class NotificationAdmin(admin.ModelAdmin):
 
 
 @admin.register(NotificationPreference)
-class NotificationPreferenceAdmin(admin.ModelAdmin):
+class NotificationPreferenceAdmin(SensitiveReadOnlyAdmin):
     list_display = (
         "user",
         "business_enabled",
@@ -36,14 +38,14 @@ class NotificationPreferenceAdmin(admin.ModelAdmin):
 
 
 @admin.register(NotificationTemplate)
-class NotificationTemplateAdmin(admin.ModelAdmin):
+class NotificationTemplateAdmin(SensitiveReadOnlyAdmin):
     list_display = ("code", "category", "channel", "is_active", "updated_at")
     list_filter = ("category", "channel", "is_active")
     search_fields = ("code", "subject")
 
 
 @admin.register(NotificationDelivery)
-class NotificationDeliveryAdmin(admin.ModelAdmin):
+class NotificationDeliveryAdmin(SensitiveReadOnlyAdmin):
     list_display = (
         "notification",
         "channel",

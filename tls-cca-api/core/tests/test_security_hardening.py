@@ -131,3 +131,36 @@ def test_sensitive_auth_views_keep_explicit_throttles():
     assert TwoFARateThrottle in VerifyInitialTwoFAView.throttle_classes
     assert PasswordResetRateThrottle in RequestPasswordResetView.throttle_classes
     assert PasswordResetRateThrottle in ResetPasswordView.throttle_classes
+
+
+def test_system_actor_is_immutable_and_requires_explicit_permission_codes():
+    from core.security import create_system_actor, is_system_actor
+
+    actor = create_system_actor(
+        source="tests.security.system_actor",
+        reason="Verify immutable, permission-scoped automation identity",
+        permissions={"reservation.expire"},
+    )
+
+    assert is_system_actor(actor) is True
+    assert is_system_actor(actor, "reservation.expire") is True
+    assert is_system_actor(actor, "reservation.release") is False
+    assert actor.is_authenticated is False
+    assert actor.pk is None
+
+    with pytest.raises(AttributeError):
+        actor.source = "changed"
+    with pytest.raises(AttributeError):
+        actor.permissions = frozenset({"*"})
+
+
+@pytest.mark.parametrize("permissions", ["reservation.expire", None])
+def test_system_actor_rejects_ambiguous_permission_input(permissions):
+    from core.security import create_system_actor
+
+    with pytest.raises(ValueError):
+        create_system_actor(
+            source="tests.security.invalid_system_actor",
+            reason="Reject ambiguous grants",
+            permissions=permissions,
+        )

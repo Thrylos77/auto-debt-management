@@ -1,10 +1,12 @@
 from django.contrib import admin
 
+from core.admin import SensitiveReadOnlyAdmin
+
 from configuration.models import SystemSetting
 
 
 @admin.register(SystemSetting)
-class SystemSettingAdmin(admin.ModelAdmin):
+class SystemSettingAdmin(SensitiveReadOnlyAdmin):
     list_display = (
         "key",
         "category",

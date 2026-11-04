@@ -22,7 +22,7 @@ def update_credit_sale_status(sale, new_status, user=None):
     Cancelling one's own sale remains allowed.
     """
     actor = user if user is not None else None
-    if actor is not None and not CreditSalePolicy.can_change_status(
+    if not CreditSalePolicy.can_change_status(
         actor,
         sale,
         new_status,
@@ -63,16 +63,19 @@ def update_credit_sale_status(sale, new_status, user=None):
         )
     return sale
 
-def get_sales_for_user(user):
+def get_sales_for_user(user, *, include_global_read=False):
+    """Return sales in the actor's mutation scope or explicit global read scope.
+
+    The global ``creditsale.list_all`` grant is read-only. Mutation endpoints
+    must keep the default commercial/portfolio scope.
     """
-    Returns sales based on user role:
-    - Admin/Superuser: All sales
-    - Commercial: Sales where they are the commercial OR assigned via portfolio
-    """
-    if user.is_superuser or PermissionResolver.has(user, 'creditsale.list_all'):
+    if not getattr(user, "is_authenticated", False):
+        return CreditSale.objects.none()
+    if user.is_superuser:
         return CreditSale.objects.all()
-    
-    # For commercials: direct sales OR sales via their active portfolio
+    if include_global_read and PermissionResolver.has(user, 'creditsale.list_all'):
+        return CreditSale.objects.all()
+
     return CreditSale.objects.filter(
         Q(commercial=user) | Q(portfolio__commercial=user)
     ).distinct()

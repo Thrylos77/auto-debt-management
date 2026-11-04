@@ -5,6 +5,7 @@ from rest_framework import serializers
 from core.mixins.serializers import HistoricalChangesMixin
 from .models import Debt, Term, Recovery
 from .services import recovery_services
+from .services.access_scope import can_access_term
 
 class TermSerializer(serializers.ModelSerializer):
     """
@@ -54,6 +55,15 @@ class RecoverySerializer(serializers.ModelSerializer):
             'recovery_date', 'payment_mode', 'receipt', 'customer_display_name'
         ]
         read_only_fields = ('recovery_date', 'commercial', 'commercial_name', 'customer_display_name')
+
+    def validate_term(self, term):
+        request = self.context.get("request")
+        actor = getattr(request, "user", None)
+        if not can_access_term(actor, term):
+            raise serializers.ValidationError(
+                "You cannot record a recovery against a term outside your portfolio scope."
+            )
+        return term
 
     def create(self, validated_data):
         commercial = self.context['request'].user

@@ -27,3 +27,12 @@ def test_credit_sale_policy_blocks_own_approval():
         sale,
         CreditSaleStatus.APPROVED,
     ) is False
+
+
+def test_credit_sale_policy_denies_missing_actor():
+    sale = _Sale(commercial_id=1)
+    assert CreditSalePolicy.can_change_status(
+        None,
+        sale,
+        CreditSaleStatus.APPROVED,
+    ) is False

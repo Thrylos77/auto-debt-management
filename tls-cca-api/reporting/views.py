@@ -65,7 +65,7 @@ class GlobalDashboardView(AutoPermissionMixin, views.APIView):
 
     @extend_schema(responses=DashboardSummarySerializer)
     def get(self, request):
-        data = reporting_services.get_global_dashboard_stats()
+        data = reporting_services.get_global_dashboard_stats(request.user)
         serializer = DashboardSummarySerializer(data)
         return Response(serializer.data)
 
@@ -80,7 +80,7 @@ class AgingBalanceView(AutoPermissionMixin, views.APIView):
 
     @extend_schema(responses=AgingReportSerializer)
     def get(self, request):
-        data = reporting_services.get_aging_balance_report()
+        data = reporting_services.get_aging_balance_report(request.user)
         return Response(data)
 
 
@@ -94,5 +94,5 @@ class RecoveryEvolutionView(AutoPermissionMixin, views.APIView):
 
     @extend_schema(responses=EvolutionPointSerializer(many=True))
     def get(self, request):
-        data = reporting_services.get_recovery_evolution()
+        data = reporting_services.get_recovery_evolution(request.user)
         return Response(data)

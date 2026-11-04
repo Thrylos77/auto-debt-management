@@ -3,6 +3,7 @@
 from django.dispatch import receiver
 
 from core.events import user_deactivated
+from core.security import create_system_actor
 
 from .services.portfolio_services import transfer_active_portfolios_of_commercial
 
@@ -16,15 +17,18 @@ def transfer_portfolios_on_user_deactivated(
     actor=None,
     **kwargs,
 ):
-    """Transfer active portfolios as an internal deactivation side effect."""
+    """Transfer portfolios as an explicitly authorized deactivation side effect."""
     if successor_user is None:
         return
 
-    # The transfer is a trusted consequence of the already-authorized user
-    # deactivation. It must not require a separate portfolio permission.
+    transfer_reason = reason or f"Leaving commercial '{user}' deactivated"
     transfer_active_portfolios_of_commercial(
         from_commercial=user,
         to_commercial=successor_user,
-        transferred_by=None,
-        reason=reason or f"Leaving commercial '{user}' deactivated",
+        transferred_by=create_system_actor(
+            source="crm.signals.transfer_portfolios_on_user_deactivated",
+            reason=transfer_reason,
+            permissions={"portfolio.transfer"},
+        ),
+        reason=transfer_reason,
     )

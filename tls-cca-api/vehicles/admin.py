@@ -2,6 +2,8 @@
 
 from django.contrib import admin
 
+from core.admin import SensitiveReadOnlyAdmin, SensitiveReadOnlyInline
+
 from .models import (
     InventoryItem,
     InventorySession,
@@ -49,7 +51,7 @@ class VehicleVariantAdmin(admin.ModelAdmin):
     autocomplete_fields = ("model",)
 
 
-class VehicleImageInline(admin.TabularInline):
+class VehicleImageInline(SensitiveReadOnlyInline, admin.TabularInline):
     model = VehicleImage
     extra = 0
     fields = ("file", "is_primary", "sort_order", "caption", "mime_type", "file_size", "checksum", "uploaded_by", "uploaded_at")
@@ -57,7 +59,7 @@ class VehicleImageInline(admin.TabularInline):
 
 
 @admin.register(VehicleUnit)
-class VehicleUnitAdmin(admin.ModelAdmin):
+class VehicleUnitAdmin(SensitiveReadOnlyAdmin):
     list_display = (
         "stock_reference",
         "variant",
@@ -85,7 +87,7 @@ class VehicleUnitAdmin(admin.ModelAdmin):
 
 
 @admin.register(VehicleImage)
-class VehicleImageAdmin(admin.ModelAdmin):
+class VehicleImageAdmin(SensitiveReadOnlyAdmin):
     list_display = ("vehicle", "is_primary", "sort_order", "mime_type", "file_size", "uploaded_by", "uploaded_at")
     search_fields = ("vehicle__stock_reference", "vehicle__vin", "checksum")
     list_filter = ("is_primary", "mime_type", "uploaded_at")
@@ -94,7 +96,7 @@ class VehicleImageAdmin(admin.ModelAdmin):
 
 
 @admin.register(VehiclePriceHistory)
-class VehiclePriceHistoryAdmin(admin.ModelAdmin):
+class VehiclePriceHistoryAdmin(SensitiveReadOnlyAdmin):
     list_display = ("vehicle", "old_price", "new_price", "currency", "reason", "changed_by", "changed_at")
     search_fields = ("vehicle__stock_reference", "vehicle__vin", "reason")
     list_filter = ("currency", "changed_at")
@@ -103,14 +105,14 @@ class VehiclePriceHistoryAdmin(admin.ModelAdmin):
 
 
 @admin.register(StockLocation)
-class StockLocationAdmin(admin.ModelAdmin):
+class StockLocationAdmin(SensitiveReadOnlyAdmin):
     list_display = ("code", "name", "type", "is_active", "created_at")
     search_fields = ("code", "name", "address")
     list_filter = ("type", "is_active")
 
 
 @admin.register(StockMovement)
-class StockMovementAdmin(admin.ModelAdmin):
+class StockMovementAdmin(SensitiveReadOnlyAdmin):
     list_display = ("vehicle", "movement_type", "from_location", "to_location", "occurred_at", "performed_by")
     search_fields = ("vehicle__stock_reference", "vehicle__vin", "reference_id", "reason")
     list_filter = ("movement_type", "occurred_at")
@@ -130,7 +132,7 @@ class StockMovementAdmin(admin.ModelAdmin):
 
 
 @admin.register(VehicleReservation)
-class VehicleReservationAdmin(admin.ModelAdmin):
+class VehicleReservationAdmin(SensitiveReadOnlyAdmin):
     list_display = ("reference", "vehicle", "customer", "status", "reserved_at", "expires_at", "reserved_by")
     search_fields = ("reference", "vehicle__stock_reference", "vehicle__vin", "customer__email")
     list_filter = ("status", "reserved_at", "expires_at")
@@ -139,7 +141,7 @@ class VehicleReservationAdmin(admin.ModelAdmin):
 
 
 @admin.register(InventorySession)
-class InventorySessionAdmin(admin.ModelAdmin):
+class InventorySessionAdmin(SensitiveReadOnlyAdmin):
     list_display = ("reference", "location", "status", "started_at", "completed_at", "started_by", "validated_by")
     search_fields = ("reference", "location__code", "location__name")
     list_filter = ("status", "started_at", "completed_at")
@@ -148,7 +150,7 @@ class InventorySessionAdmin(admin.ModelAdmin):
 
 
 @admin.register(InventoryItem)
-class InventoryItemAdmin(admin.ModelAdmin):
+class InventoryItemAdmin(SensitiveReadOnlyAdmin):
     list_display = ("session", "vehicle", "scanned_reference", "found", "result", "observed_location", "observed_status")
     search_fields = ("session__reference", "vehicle__stock_reference", "scanned_reference")
     list_filter = ("found", "observed_status")

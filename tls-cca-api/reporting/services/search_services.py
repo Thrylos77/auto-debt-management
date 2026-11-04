@@ -19,6 +19,8 @@ def search_global(user, query):
 
     if not query or len(query) < 2:
         return results
+    if not getattr(user, "is_authenticated", False):
+        return results
 
     has_global_view = user.is_superuser or PermissionResolver.has(
         user,

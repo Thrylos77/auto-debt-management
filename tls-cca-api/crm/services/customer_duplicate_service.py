@@ -36,6 +36,7 @@ def find_duplicate_candidates(
     registration_number=None,
     tax_identification_number=None,
     exclude_customer_id=None,
+    queryset=None,
 ):
     """Return ranked duplicate candidates without creating, merging or deleting data."""
     normalized_email = normalize_email(email)
@@ -51,7 +52,9 @@ def find_duplicate_candidates(
     normalized_registration = normalize_identity(registration_number)
     normalized_tax_id = normalize_identity(tax_identification_number)
 
-    customers = Customer.objects.all().prefetch_related(
+    # Do not silently run duplicate discovery globally. Callers must supply
+    # the customer queryset authorized for their execution context.
+    customers = (queryset if queryset is not None else Customer.objects.none()).prefetch_related(
         "physical_detail",
         "moral_detail",
     )

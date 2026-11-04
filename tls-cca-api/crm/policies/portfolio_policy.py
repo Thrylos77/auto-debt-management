@@ -1,5 +1,6 @@
 """Authorization policy for portfolio mutations."""
 
+from core.security import is_system_actor
 from rbac.services.permission_resolver import PermissionResolver
 
 
@@ -14,7 +15,11 @@ class PortfolioPolicy:
         permission_code="portfolio.assign",
     ):
         """Return whether the actor may perform the requested mutation."""
-        if actor is None or actor.is_superuser:
+        if is_system_actor(actor, permission_code):
+            return True
+        if not getattr(actor, "is_authenticated", False):
+            return False
+        if actor.is_superuser:
             return True
         return PermissionResolver.has(actor, permission_code)
 

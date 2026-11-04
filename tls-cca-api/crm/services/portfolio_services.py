@@ -9,6 +9,8 @@ from django.db import transaction
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from core.events import portfolio_assigned, portfolio_created, portfolio_transferred
+from core.security import is_system_actor
+from rbac.services.permission_resolver import PermissionResolver
 from crm.models import Portfolio, PortfolioTransfer
 from crm.policies.portfolio_policy import PortfolioPolicy
 
@@ -110,11 +112,12 @@ def assign_portfolio(
         else f"Assigned to {to_commercial}"
     )
 
+    persisted_actor = None if is_system_actor(transferred_by) else transferred_by
     PortfolioTransfer.objects.create(
         portfolio=locked_portfolio,
         from_commercial=from_commercial,
         to_commercial=to_commercial,
-        transferred_by=transferred_by,
+        transferred_by=persisted_actor,
         reason=transfer_reason,
     )
     portfolio_assigned.send(
@@ -192,3 +195,26 @@ def transfer_active_portfolios_of_commercial(
             )
         )
     return transferred
+
+
+def get_portfolios_for_user(
+    actor,
+    *,
+    active_only=False,
+    include_global_read=False,
+):
+    """Return portfolios in the actor's write scope or explicit read scope.
+
+    ``portfolio.list_all`` expands read-only callers only when they opt in.
+    Update/delete endpoints must use the default owner scope.
+    """
+    queryset = Portfolio.objects.all()
+    if active_only:
+        queryset = queryset.filter(active=True)
+    if not getattr(actor, "is_authenticated", False):
+        return queryset.none()
+    if actor.is_superuser:
+        return queryset
+    if include_global_read and PermissionResolver.has(actor, "portfolio.list_all"):
+        return queryset
+    return queryset.filter(commercial_id=actor.pk)

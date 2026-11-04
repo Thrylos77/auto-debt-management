@@ -11,6 +11,7 @@ from rest_framework.views import APIView
 from audit.services import AuditService
 from core.events import customer_duplicate_detected
 from rbac.policies.permission_policy import AutoPermissionMixin
+from rbac.services.permission_resolver import PermissionResolver
 
 from .filters import CustomerFilter
 from .models import Customer, Portfolio, PortfolioTransfer
@@ -73,7 +74,21 @@ class CustomerViewSet(AutoPermissionMixin, viewsets.ModelViewSet):
     }
 
     def get_queryset(self):
-        return get_customers_for_user(self.request.user)
+        actor = self.request.user
+        lifecycle_actions = {"activate", "deactivate", "suspend", "block", "archive"}
+        if (
+            getattr(self, "action", None) in lifecycle_actions
+            and (
+                getattr(actor, "is_superuser", False)
+                or PermissionResolver.has(actor, "customer.lifecycle_all")
+            )
+        ):
+            return Customer.objects.all().order_by("id")
+        read_actions = {"list", "retrieve", "timeline"}
+        return get_customers_for_user(
+            actor,
+            include_global_read=getattr(self, "action", None) in read_actions,
+        )
 
     def get_throttles(self):
         if getattr(self, "action", None) == "duplicate_check":
@@ -211,7 +226,17 @@ class CustomerViewSet(AutoPermissionMixin, viewsets.ModelViewSet):
         """Find possible duplicate customers without modifying stored records."""
         serializer = CustomerDuplicateCheckSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        candidates = find_duplicate_candidates(**serializer.validated_data)
+        if (
+            request.user.is_superuser
+            or PermissionResolver.has(request.user, "customer.duplicate_check_all")
+        ):
+            duplicate_scope = Customer.objects.all()
+        else:
+            duplicate_scope = get_customers_for_user(request.user)
+        candidates = find_duplicate_candidates(
+            **serializer.validated_data,
+            queryset=duplicate_scope,
+        )
 
         AuditService.record(
             actor=request.user,
@@ -334,7 +359,40 @@ class PortfolioViewSet(
     queryset = Portfolio.objects.filter(active=True)
     resource = "portfolio"
     serializer_class = PortfolioSerializer
-    permission_code_map = {"assign": "assign", "transfer": "transfer"}
+    permission_code_map = {
+        "assign": "assign",
+        "transfer": "transfer",
+        "list_all": "list_all",
+    }
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return Portfolio.objects.none()
+
+        actor = self.request.user
+        # Assignment/transfer are explicit cross-portfolio write grants. The
+        # service repeats the policy check before applying any mutation.
+        if self.action == "assign" and PermissionResolver.has(actor, "portfolio.assign"):
+            return Portfolio.objects.filter(active=True)
+        if self.action == "transfer" and PermissionResolver.has(actor, "portfolio.transfer"):
+            return Portfolio.objects.filter(active=True)
+        read_actions = {"list", "retrieve", "list_all"}
+        return portfolio_services.get_portfolios_for_user(
+            actor,
+            active_only=True,
+            include_global_read=self.action in read_actions,
+        )
+
+    @action(detail=False, methods=["get"], url_path="list_all")
+    def list_all(self, request):
+        """List all active portfolios for an explicitly authorized reader."""
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+        serializer = self.get_serializer(queryset, many=True)
+        return Response(serializer.data, status=status.HTTP_200_OK)
 
     def perform_create(self, serializer):
         portfolio = portfolio_services.create_portfolio_for_commercial(
@@ -391,7 +449,12 @@ class CustomerHistoryViewSet(AutoPermissionMixin, viewsets.ReadOnlyModelViewSet)
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
             return self.queryset
-        return Customer.history.all().order_by("-history_date")
+        customer_ids = get_customers_for_user(
+            self.request.user, include_global_read=True
+        ).values_list("pk", flat=True)
+        return Customer.history.model.objects.filter(
+            id__in=customer_ids,
+        ).order_by("-history_date")
 
 
 @extend_schema(tags=["Portfolios"])
@@ -405,7 +468,13 @@ class PortfolioHistoryViewSet(AutoPermissionMixin, viewsets.ReadOnlyModelViewSet
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
             return self.queryset
-        return Portfolio.history.all().order_by("-history_date")
+        portfolio_ids = portfolio_services.get_portfolios_for_user(
+            self.request.user,
+            include_global_read=True,
+        ).values_list("pk", flat=True)
+        return Portfolio.history.model.objects.filter(
+            id__in=portfolio_ids,
+        ).order_by("-history_date")
 
 
 @extend_schema(tags=["Portfolios"])
@@ -422,3 +491,12 @@ class PortfolioTransferViewSet(AutoPermissionMixin, viewsets.ReadOnlyModelViewSe
     serializer_class = PortfolioTransferSerializer
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ["portfolio", "from_commercial", "to_commercial"]
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return self.queryset.none()
+        portfolio_ids = portfolio_services.get_portfolios_for_user(
+            self.request.user,
+            include_global_read=True,
+        ).values_list("pk", flat=True)
+        return self.queryset.filter(portfolio_id__in=portfolio_ids)

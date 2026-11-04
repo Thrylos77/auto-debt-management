@@ -1,5 +1,7 @@
 """crm/tests/test_portfolio_services.py"""
 import pytest
+
+from core.security import create_system_actor
 from django.contrib.auth import get_user_model
 from rbac.models import Permission, Role, RoleAssignment
 from rest_framework.exceptions import ValidationError
@@ -44,6 +46,12 @@ def portfolio(commercial):
 
 @pytest.mark.django_db
 class TestAssignPortfolio:
+    def test_missing_actor_is_not_an_implicit_system_identity(self, portfolio, target):
+        from rest_framework.exceptions import PermissionDenied
+
+        with pytest.raises(PermissionDenied):
+            assign_portfolio(portfolio, target, transferred_by=None)
+
     def test_assign_moves_owner_and_logs_journal(self, portfolio, target):
         old_owner_id = portfolio.commercial_id
         result = assign_portfolio(portfolio, target, transferred_by=target, reason='Reaffectation')
@@ -61,11 +69,27 @@ class TestAssignPortfolio:
         target.is_active = False
         target.save()
         with pytest.raises(ValidationError):
-            assign_portfolio(portfolio, target)
+            assign_portfolio(
+                portfolio,
+                target,
+                transferred_by=create_system_actor(
+                    source="tests.crm.portfolio_transfer",
+                    reason="Exercise portfolio validation rules",
+                    permissions={"portfolio.assign"},
+                ),
+            )
 
     def test_assign_rejects_same_owner(self, portfolio, commercial):
         with pytest.raises(ValidationError):
-            assign_portfolio(portfolio, commercial)
+            assign_portfolio(
+                portfolio,
+                commercial,
+                transferred_by=create_system_actor(
+                    source="tests.crm.portfolio_transfer",
+                    reason="Exercise portfolio validation rules",
+                    permissions={"portfolio.assign"},
+                ),
+            )
 
     def test_assign_rejects_inactive_portfolio(self, commercial, target):
         portfolio = Portfolio.objects.create(
@@ -74,13 +98,30 @@ class TestAssignPortfolio:
             active=False,
         )
         with pytest.raises(ValidationError):
-            assign_portfolio(portfolio, target)
+            assign_portfolio(
+                portfolio,
+                target,
+                transferred_by=create_system_actor(
+                    source="tests.crm.portfolio_transfer",
+                    reason="Exercise portfolio validation rules",
+                    permissions={"portfolio.assign"},
+                ),
+            )
 
 
 @pytest.mark.django_db
 class TestTransferPortfolio:
     def test_transfer_redirects_to_assign(self, portfolio, target):
-        result = transfer_portfolio(portfolio, target, reason='depart')
+        result = transfer_portfolio(
+            portfolio,
+            target,
+            transferred_by=create_system_actor(
+                source="tests.crm.portfolio_transfer",
+                reason="Exercise portfolio transfer service",
+                permissions={"portfolio.transfer"},
+            ),
+            reason='depart',
+        )
         result.refresh_from_db()
         assert result.commercial_id == target.id
         assert PortfolioTransfer.objects.filter(portfolio=result).exists()
@@ -94,26 +135,60 @@ class TestTransferActivePortfoliosOfCommercial:
         # An inactive portfolio of the leaving commercial should NOT be transferred
         Portfolio.objects.create(ref='PF-700', commercial=commercial, active=False)
 
-        transferred = transfer_active_portfolios_of_commercial(commercial, target, reason='depart')
+        transferred = transfer_active_portfolios_of_commercial(
+            commercial,
+            target,
+            transferred_by=create_system_actor(
+                source="tests.crm.portfolio_transfer",
+                reason="Exercise automated portfolio transfer service",
+                permissions={"portfolio.transfer"},
+            ),
+            reason='depart',
+        )
         assert len(transferred) == 2  # only active ones
         assert Portfolio.objects.filter(commercial=target, active=True).count() == 2
         assert Portfolio.objects.filter(commercial=commercial).count() == 1  # inactive one stays
         assert PortfolioTransfer.objects.filter(to_commercial=target).count() == 2
 
     def test_transfers_nothing_if_no_active_portfolios(self, commercial, target):
-        transfer_active_portfolios_of_commercial(commercial, target)
+        transfer_active_portfolios_of_commercial(
+            commercial,
+            target,
+            transferred_by=create_system_actor(
+                source="tests.crm.portfolio_transfer",
+                reason="Exercise empty portfolio transfer service",
+                permissions={"portfolio.transfer"},
+            ),
+        )
         assert PortfolioTransfer.objects.count() == 0
 
     def test_rejects_inactive_target(self, commercial, target):
         target.is_active = False
         target.save()
         with pytest.raises(ValidationError):
-            transfer_active_portfolios_of_commercial(commercial, target)
+            transfer_active_portfolios_of_commercial(
+                commercial,
+                target,
+                transferred_by=create_system_actor(
+                    source="tests.crm.portfolio_transfer",
+                    reason="Exercise invalid target validation",
+                    permissions={"portfolio.transfer"},
+                ),
+            )
 
 
 @pytest.mark.django_db
 def test_portfolio_transfer_journal_is_immutable(portfolio, target):
-    transfer_portfolio(portfolio, target, reason="immutable-test")
+    transfer_portfolio(
+        portfolio,
+        target,
+        transferred_by=create_system_actor(
+            source="tests.crm.portfolio_transfer",
+            reason="Prepare immutable journal test",
+            permissions={"portfolio.transfer"},
+        ),
+        reason="immutable-test",
+    )
     entry = PortfolioTransfer.objects.get(portfolio=portfolio)
 
     with pytest.raises(RuntimeError):

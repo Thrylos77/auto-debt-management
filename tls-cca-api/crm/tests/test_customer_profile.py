@@ -1,11 +1,14 @@
 """Tests for the enriched Customer 360 profile."""
 
 from datetime import date
+from types import SimpleNamespace
 
 import pytest
+from django.contrib.auth import get_user_model
 from django.db import IntegrityError
 
-from crm.models import Customer, CustomerAddress, MoralPersonDetail, PhysicalPersonDetail
+from crm.models import Customer, CustomerAddress, MoralPersonDetail, PhysicalPersonDetail, Portfolio
+from rbac.models import Permission, Role, RoleAssignment
 from crm.serializers import (
     CustomerAddressSerializer,
     CustomerSerializer,
@@ -185,6 +188,23 @@ def test_customer_serializer_exposes_professional_profile_and_protects_internal_
 
 @pytest.mark.django_db
 def test_customer_serializer_creates_and_updates_structured_addresses():
+    user_model = get_user_model()
+    actor = user_model.objects.create_user(
+        username="customer_profile_address_editor",
+        email="customer_profile_address_editor@example.com",
+        password="x",
+        is_active=True,
+    )
+    role = Role.objects.create(name="CUSTOMER_PROFILE_ADDRESS_EDITOR")
+    permission, _ = Permission.objects.get_or_create(
+        code="customer.update",
+        defaults={"label": "Update customer"},
+    )
+    role.permissions.add(permission)
+    RoleAssignment.objects.create(user=actor, role=role)
+    Portfolio.objects.create(ref="PF_PROFILE_ADDRESS_EDITOR", commercial=actor)
+    request_context = {"request": SimpleNamespace(user=actor)}
+
     serializer = CustomerSerializer(data={
         "customer_type": Customer.TYPE_PHYSICAL,
         "email": "nested@example.com",
@@ -204,7 +224,7 @@ def test_customer_serializer_creates_and_updates_structured_addresses():
                 "is_primary": True,
             },
         ],
-    })
+    }, context=request_context)
     assert serializer.is_valid(), serializer.errors
     customer = serializer.save()
 
@@ -229,6 +249,7 @@ def test_customer_serializer_creates_and_updates_structured_addresses():
             ],
         },
         partial=True,
+        context=request_context,
     )
     assert update_serializer.is_valid(), update_serializer.errors
     update_serializer.save()

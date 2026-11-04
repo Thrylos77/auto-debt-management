@@ -3,6 +3,7 @@
 import pytest
 from django.contrib.auth import get_user_model
 
+from core.security import create_system_actor
 from rbac.models import Permission, Role, RoleAssignment
 from vehicles.policies import InventoryPolicy, ReservationPolicy, VehiclePolicy
 
@@ -36,3 +37,19 @@ class TestVehiclePolicies:
     def test_vehicle_create_succeeds_with_explicit_permission(self):
         user = self._user_with_permissions("vehicle.create")
         assert VehiclePolicy.can_create(user) is True
+
+
+def test_missing_actor_is_denied_by_vehicle_policies():
+    assert VehiclePolicy.can_create(None) is False
+    assert ReservationPolicy.can_list(None) is False
+    assert InventoryPolicy.can_validate(None) is False
+
+
+def test_system_actor_only_gets_the_explicit_vehicle_permission():
+    actor = create_system_actor(
+        source="tests.vehicles.reservation_expiry",
+        reason="Expire due reservations in a scheduled job",
+        permissions={"reservation.expire"},
+    )
+    assert ReservationPolicy.can_expire(actor) is True
+    assert ReservationPolicy.can_release(actor, None) is False

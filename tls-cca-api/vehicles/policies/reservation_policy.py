@@ -1,5 +1,6 @@
 """Authorization and state rules for vehicle reservations."""
 
+from core.security import is_system_actor
 from rbac.services.permission_resolver import PermissionResolver
 
 from vehicles.models import VehicleReservation, VehicleUnit
@@ -10,8 +11,10 @@ class ReservationPolicy:
 
     @staticmethod
     def _has(actor, code: str) -> bool:
-        if actor is None:
+        if is_system_actor(actor, code):
             return True
+        if not getattr(actor, "is_authenticated", False):
+            return False
         return bool(actor.is_superuser or PermissionResolver.has(actor, code))
 
     @classmethod
@@ -24,7 +27,7 @@ class ReservationPolicy:
 
     @classmethod
     def can_create_for_actor(cls, actor):
-        """Check the RBAC grant separately from vehicle/customer eligibility."""
+        """Check the explicit reservation-create grant independently of eligibility."""
         return cls._has(actor, "reservation.create")
 
     @classmethod

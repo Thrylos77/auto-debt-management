@@ -812,6 +812,7 @@ files = [
 ]
 
 [package.dependencies]
+psycopg-binary = {version = "3.3.4", optional = true, markers = "implementation_name != \"pypy\" and extra == \"binary\""}
 typing-extensions = {version = ">=4.6", markers = "python_version < \"3.13\""}
 tzdata = {version = "*", markers = "sys_platform == \"win32\""}
 
@@ -1381,4 +1382,4 @@ files = [
 [metadata]
 lock-version = "2.0"
 python-versions = "^3.12"
-content-hash = "55af914cbb15351a03cfee6ffc2d82ff4bf076f1de24cac7944c77ed4b65d0f1"
+content-hash = "93adf5b4eaf4711ca6a026f49daf3158f89200744db2f8b7e211d6b099d70e53"

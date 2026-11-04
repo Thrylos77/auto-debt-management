@@ -97,7 +97,7 @@ class TestCreditSalePermissionGuards:
         """An approver holding `creditsale.change_status` (+ list_all scope) can
         approve a sale, which automatically creates the associated Debt."""
         approver = self._user_with_permissions(
-            'creditsale.change_status', 'creditsale.list_all'
+            'creditsale.change_status', 'creditsale.list_all', 'creditsale.change_status_all'
         )
         commercial = self._user_with_permissions('creditsale.create')
         sale = self._make_sale(commercial, new_customer)
@@ -120,7 +120,7 @@ class TestCreditSalePermissionGuards:
         """Approving a sale reports month_duration onto the Debt and generates
         as many Terms as sale.month_duration, splitting the amount evenly."""
         approver = self._user_with_permissions(
-            'creditsale.change_status', 'creditsale.list_all'
+            'creditsale.change_status', 'creditsale.list_all', 'creditsale.change_status_all'
         )
         commercial = self._user_with_permissions('creditsale.create')
         portfolio = Portfolio.objects.create(ref='PF_TERMS', commercial=commercial)
@@ -187,3 +187,35 @@ class TestCreditSalePermissionGuards:
         response = api_client.get(url)
         assert response.status_code == 200
         assert CreditSale.objects.count() >= 1
+    def test_list_all_does_not_grant_cross_portfolio_sale_update(self, api_client, new_customer):
+        owner = self._user_with_permissions('creditsale.create')
+        other_customer = new_customer
+        sale = self._make_sale(owner, other_customer)
+        reader = self._user_with_permissions('creditsale.list_all', 'creditsale.update')
+        api_client.force_authenticate(user=reader)
+
+        response = api_client.patch(
+            reverse('creditsale-detail', kwargs={'pk': sale.pk}),
+            {'total_amount': '2000.00'},
+            format='json',
+        )
+
+        assert response.status_code == 404
+        sale.refresh_from_db()
+        assert sale.total_amount == Decimal('1000.00')
+
+    def test_list_all_does_not_grant_cross_portfolio_status_change(self, api_client, new_customer):
+        commercial = self._user_with_permissions('creditsale.create')
+        sale = self._make_sale(commercial, new_customer)
+        approver = self._user_with_permissions('creditsale.change_status', 'creditsale.list_all')
+        api_client.force_authenticate(user=approver)
+
+        response = api_client.post(
+            reverse('creditsale-change-status', kwargs={'pk': sale.pk}),
+            {'status': 'approved'},
+            format='json',
+        )
+
+        assert response.status_code == 404
+        sale.refresh_from_db()
+        assert sale.status == CreditSaleStatus.PENDING_APPROVAL

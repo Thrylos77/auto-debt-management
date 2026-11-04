@@ -4,22 +4,29 @@ from decimal import Decimal
 
 from django.db.models import Count, Q, Sum
 from django.db.models.functions import Coalesce
+from rest_framework.exceptions import PermissionDenied
 
 from rbac.services.permission_resolver import PermissionResolver
 from receivables.models import Debt, Recovery
 from sales.models import CreditSale
 
 
-def get_dashboard_stats(user=None):
-    """Return dashboard KPIs within the actor's authorized data scope."""
-
-    has_global_view = (
-        user is None
-        or user.is_superuser
-        or PermissionResolver.has(user, "dashboard.view_all_stats")
-    )
-
-    if has_global_view:
+def get_dashboard_stats(user=None, *, global_scope=False):
+    """Return dashboard KPIs only inside an authenticated, explicit data scope."""
+    if not getattr(user, "is_authenticated", False):
+        sales_qs = CreditSale.objects.none()
+        debts_qs = Debt.objects.none()
+        recoveries_qs = Recovery.objects.none()
+    elif global_scope:
+        if not (
+            user.is_superuser
+            or PermissionResolver.has(user, "reporting_dashboard.view")
+        ):
+            raise PermissionDenied("You are not allowed to view global dashboard statistics.")
+        sales_qs = CreditSale.objects.all()
+        debts_qs = Debt.objects.all()
+        recoveries_qs = Recovery.objects.all()
+    elif user.is_superuser or PermissionResolver.has(user, "dashboard.view_all_stats"):
         sales_qs = CreditSale.objects.all()
         debts_qs = Debt.objects.all()
         recoveries_qs = Recovery.objects.all()
@@ -59,4 +66,3 @@ def get_dashboard_stats(user=None):
         "recovery_rate": round(recovery_rate, 2),
         "active_debtors_count": debt_agg["active_count"],
     }
-

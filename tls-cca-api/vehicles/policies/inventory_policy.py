@@ -1,5 +1,6 @@
 """Authorization rules for physical inventory sessions."""
 
+from core.security import is_system_actor
 from rbac.services.permission_resolver import PermissionResolver
 
 
@@ -8,8 +9,10 @@ class InventoryPolicy:
 
     @staticmethod
     def _has(actor, code: str) -> bool:
-        if actor is None:
+        if is_system_actor(actor, code):
             return True
+        if not getattr(actor, "is_authenticated", False):
+            return False
         return bool(actor.is_superuser or PermissionResolver.has(actor, code))
 
     @classmethod

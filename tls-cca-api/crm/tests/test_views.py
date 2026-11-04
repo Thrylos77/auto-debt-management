@@ -1,5 +1,7 @@
 """crm/tests/test_views.py"""
 import pytest
+
+from core.security import create_system_actor
 from django.urls import reverse
 from django.contrib.auth import get_user_model
 from rest_framework.test import APIClient
@@ -190,9 +192,16 @@ class TestCustomerCustomActionPermissions:
 
     def test_activate_allows_with_permission(self, api_client, new_customer):
         from crm.services.customer_services import deactivate_customer
-        deactivate_customer(new_customer, actor=None)
+        deactivate_customer(
+            new_customer,
+            actor=create_system_actor(
+                source="tests.crm.prepare_customer_lifecycle",
+                reason="Prepare lifecycle transition test",
+                permissions={"customer.deactivate"},
+            ),
+        )
         new_customer.refresh_from_db()
-        user = self._user_with_permissions('customer.activate', 'customer.list_all')
+        user = self._user_with_permissions('customer.activate', 'customer.lifecycle_all')
         api_client.force_authenticate(user=user)
         response = api_client.post(
             reverse('customer-activate', kwargs={'pk': new_customer.pk}), {}, format='json'
@@ -202,7 +211,7 @@ class TestCustomerCustomActionPermissions:
         assert new_customer.is_active is True
 
     def test_deactivate_allows_with_permission(self, api_client, new_customer):
-        user = self._user_with_permissions('customer.deactivate', 'customer.list_all')
+        user = self._user_with_permissions('customer.deactivate', 'customer.lifecycle_all')
         api_client.force_authenticate(user=user)
         response = api_client.post(
             reverse('customer-deactivate', kwargs={'pk': new_customer.pk}), {}, format='json'
@@ -210,6 +219,44 @@ class TestCustomerCustomActionPermissions:
         assert response.status_code == 200
         new_customer.refresh_from_db()
         assert new_customer.is_active is False
+
+    def test_customer_list_all_does_not_grant_cross_portfolio_lifecycle_write(
+        self, api_client, new_customer
+    ):
+        user = self._user_with_permissions("customer.activate", "customer.list_all")
+        api_client.force_authenticate(user=user)
+
+        response = api_client.post(
+            reverse("customer-activate", kwargs={"pk": new_customer.pk}),
+            {},
+            format="json",
+        )
+
+        assert response.status_code == 404
+
+    def test_customer_lifecycle_all_grants_explicit_cross_portfolio_transition(
+        self, api_client, new_customer
+    ):
+        from crm.services.customer_services import deactivate_customer
+
+        deactivate_customer(
+            new_customer,
+            actor=create_system_actor(
+                source="tests.crm.prepare_customer_lifecycle_all",
+                reason="Prepare global lifecycle transition test",
+                permissions={"customer.deactivate"},
+            ),
+        )
+        user = self._user_with_permissions("customer.activate", "customer.lifecycle_all")
+        api_client.force_authenticate(user=user)
+
+        response = api_client.post(
+            reverse("customer-activate", kwargs={"pk": new_customer.pk}),
+            {},
+            format="json",
+        )
+
+        assert response.status_code == 200
 
     def test_list_all_requires_list_all_permission(self, api_client, new_customer):
         ordinary = self._user_with_permissions('customer.view')

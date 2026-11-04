@@ -7,27 +7,50 @@ readme = "README.md"
 
 [tool.poetry.dependencies]
 python = "^3.12"
+
+# Framework
 django = "^5.2.4"
-python-dotenv = "1.0.0"
 djangorestframework = "^3.16.0"
+django-filter = "^25.2"
+django-cors-headers = "^4.9.0"
+
+# Authentication & Security
 djangorestframework-simplejwt = "^5.5.0"
+pyotp = "^2.10.0"
+cryptography = "^50.0.1"
+
+# API Documentation
 drf-spectacular = "^0.28.0"
 drf-spectacular-sidecar = "^2025.7.1"
+
+# Database
+psycopg = { version = "^3.3.2", extras = ["binary"] }
+
+# History & Configuration
 django-simple-history = "^3.10.1"
-pytest-cov = "^7.0.0"
-django-filter = "^25.2"
-psycopg = "^3.3.2"
+python-dotenv = "1.0.0"
+
+# Documents, Images & QR Codes
+qrcode = { extras = ["pil"], version = "^8.2" }
+python-dateutil = "^2.9.0.post0"
+
+# Production Server
+gunicorn = "^26.0.0"
+
+# Add Pillow using the version already resolved in poetry.lock.
+pillow = "^12.3.0"
+
+
+[tool.poetry.group.dev]
+optional = true
+
+[tool.poetry.group.dev.dependencies]
+pytest = "^9.1.1"
 pytest-django = "^4.11.1"
+pytest-cov = "^7.0.0"
 faker = "^40.1.0"
 factory-boy = "^3.3.3"
-psycopg-binary = "^3.3.4"
-gunicorn = "^26.0.0"
 black = "^26.5.1"
-pyotp = "^2.10.0"
-qrcode = {extras = ["pil"], version = "^8.2"}
-python-dateutil = "^2.9.0.post0"
-cryptography = "^50.0.1"
-django-cors-headers = "^4.9.0"
 
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "config.settings.test"

@@ -9,6 +9,7 @@ from core.events import recovery_created
 from crm.models import Portfolio
 from receivables.models import Debt, DebtStatus, Recovery, Term, TermStatus
 from receivables.policies.recovery_policy import RecoveryPolicy
+from receivables.services.access_scope import can_access_term
 
 def create_recovery(commercial, term, amount, payment_mode, receipt=None):
     """
@@ -19,6 +20,13 @@ def create_recovery(commercial, term, amount, payment_mode, receipt=None):
         from rest_framework.exceptions import PermissionDenied
 
         raise PermissionDenied("You do not have permission to create a recovery.")
+
+    if not can_access_term(commercial, term):
+        from rest_framework.exceptions import PermissionDenied
+
+        raise PermissionDenied(
+            "You cannot record a recovery against a term outside your portfolio scope."
+        )
 
     if amount <= 0:
         raise ValidationError("Recovery amount must be positive.")

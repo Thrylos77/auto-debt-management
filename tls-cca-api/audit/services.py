@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from django.db import transaction
 
 from core.request_context import get_correlation_id
+from core.security import is_system_actor
 
 from .models import AuditEvent
 
@@ -57,6 +58,17 @@ class AuditService:
             )
             user_agent = request.headers.get("User-Agent", "")[:2000]
 
+        audit_metadata = dict(metadata or {})
+        if is_system_actor(actor):
+            audit_metadata.setdefault(
+                "system_actor",
+                {
+                    "source": actor.source,
+                    "reason": actor.reason,
+                    "permissions": sorted(actor.permissions),
+                },
+            )
+
         return AuditEvent.objects.create(
             actor_user=actor if getattr(actor, "pk", None) else None,
             category=category,
@@ -80,7 +92,7 @@ class AuditService:
                 or getattr(request, "correlation_id", "")
                 or ""
             ),
-            metadata=sanitize(metadata or {}),
+            metadata=sanitize(audit_metadata),
         )
 
     @staticmethod

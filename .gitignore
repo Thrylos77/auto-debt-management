@@ -45,3 +45,4 @@ dist/
 tls-cca-api/docs/Fonctionnalité-Control.txt
 docs/*.png
 docs/*.xlsx
+**/vehicles/images/

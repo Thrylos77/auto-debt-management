@@ -35,10 +35,16 @@ PERMISSIONS = (
         code='customer.timeline', label='View a customer activity timeline'
     ),
     PermissionDefinition(
-        code='customer.duplicate_check', label='Check customer duplicates'
+        code='customer.duplicate_check', label='Check customer duplicates within assigned scope'
+    ),
+    PermissionDefinition(
+        code='customer.duplicate_check_all', label='Check customer duplicates across all portfolios'
     ),
     PermissionDefinition(
         code='customer.list_all', label='View all customers from all commercials'
+    ),
+    PermissionDefinition(
+        code='customer.lifecycle_all', label='Manage customer lifecycle across all portfolios'
     ),
     PermissionDefinition(
         code='customer_history.view', label='View history of a customer'
@@ -50,7 +56,10 @@ PERMISSIONS = (
         code='customer.auto_customer_desactivation', label='Auto-deactivate inactive customers'
     ),
     PermissionDefinition(
-        code='portfolio.list', label='List all portfolios'
+        code='portfolio.list', label='List portfolios in the actor assigned scope'
+    ),
+    PermissionDefinition(
+        code='portfolio.list_all', label='List portfolios across all commercial portfolios'
     ),
     PermissionDefinition(
         code='portfolio.view', label='View a portfolio'
@@ -74,6 +83,12 @@ PERMISSIONS = (
         code='portfolio_history.view', label='View history of a portfolio'
     ),
     PermissionDefinition(
-        code='portfolio_history.list', label='List all portfolio histories'
+        code='portfolio_history.list', label='List portfolio histories in the actor assigned scope'
+    ),
+    PermissionDefinition(
+        code='portfolio_transfer.list', label='List portfolio transfer records in the actor assigned scope'
+    ),
+    PermissionDefinition(
+        code='portfolio_transfer.view', label='View a portfolio transfer record in the actor assigned scope'
     ),
 )

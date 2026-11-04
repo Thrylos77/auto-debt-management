@@ -13,6 +13,8 @@ PERMISSIONS = (
     PermissionDefinition("vehicle.manage_images", "Add and manage vehicle images"),
     PermissionDefinition("vehicle.view_price_history", "View vehicle price history"),
     PermissionDefinition("vehicle.generate_qr", "Generate vehicle stock QR code"),
+    PermissionDefinition("vehicle.view_acquisition_cost", "View vehicle acquisition costs"),
+    PermissionDefinition("vehicle.manage_acquisition_cost", "Set or change vehicle acquisition costs"),
     PermissionDefinition("stock.location.list", "List stock locations"),
     PermissionDefinition("stock.location.manage", "Create or update stock locations"),
     PermissionDefinition("stock.view", "View stock movement history"),

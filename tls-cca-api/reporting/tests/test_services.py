@@ -12,3 +12,11 @@ def test_global_search_returns_empty_payload_for_short_query(new_user):
         "debts": [],
         "customers": [],
     }
+
+
+def test_global_search_returns_empty_payload_without_authenticated_actor():
+    assert search_global(None, "customer") == {
+        "sales": [],
+        "debts": [],
+        "customers": [],
+    }
