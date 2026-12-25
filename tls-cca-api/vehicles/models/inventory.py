@@ -3,6 +3,7 @@
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.db.models.functions import Lower, Trim
 
 from core.base_models import TimeStampedModel
 from .vehicle import VehicleUnit
@@ -145,6 +146,15 @@ class InventoryItem(TimeStampedModel):
                 condition=models.Q(vehicle__isnull=False),
                 name="inv_item_session_vehicle_uq",
             ),
+            models.UniqueConstraint(
+                "session",
+                Lower(Trim("scanned_reference")),
+                condition=(
+                    models.Q(vehicle__isnull=True)
+                    & ~models.Q(scanned_reference="")
+                ),
+                name="inv_unknown_scan_uq",
+            ),
         ]
         indexes = [
             models.Index(fields=["session", "found"], name="inventory_item_found_idx"),
@@ -165,7 +175,12 @@ class InventoryItem(TimeStampedModel):
             return self.RESULT_STATUS_MISMATCH
         return self.RESULT_MATCH
 
+    def save(self, *args, **kwargs):
+        self.scanned_reference = (self.scanned_reference or "").strip().upper()
+        super().save(*args, **kwargs)
+
     def clean(self):
+        self.scanned_reference = (self.scanned_reference or "").strip().upper()
         if self.found and (self.observed_location_id is None or not self.observed_status):
             raise ValidationError(
                 "An observed location and status are required when an item is found."

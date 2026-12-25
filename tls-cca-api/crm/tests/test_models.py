@@ -1,5 +1,9 @@
+from decimal import Decimal
+
 import pytest
-from crm.models import Customer, PhysicalPersonDetail, MoralPersonDetail
+from django.db import IntegrityError, transaction
+
+from crm.models import Customer, MoralPersonDetail, PhysicalPersonDetail, Portfolio
 
 @pytest.mark.django_db
 def test_customer_physical_person_display_name():
@@ -59,3 +63,14 @@ def test_customer_defaults_to_active_lifecycle():
     assert customer.lifecycle_status == Customer.LIFECYCLE_ACTIVE
     assert customer.is_active is True
     assert customer.status_changed_at is not None
+
+
+@pytest.mark.django_db
+def test_portfolio_balance_database_constraint_rejects_negative_values(new_user):
+    portfolio = Portfolio.objects.create(ref="PF_NEGATIVE_BALANCE", commercial=new_user)
+
+    with pytest.raises(IntegrityError):
+        with transaction.atomic():
+            Portfolio.objects.filter(pk=portfolio.pk).update(
+                balance=Decimal("-0.01")
+            )

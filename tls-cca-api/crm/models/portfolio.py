@@ -35,6 +35,12 @@ class Portfolio(models.Model):
         ordering = ["-created_at"]
         verbose_name = "Portfolio"
         verbose_name_plural = "Portfolios"
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(balance__gte=0),
+                name="portfolio_balance_nonneg_ck",
+            ),
+        ]
 
     def __str__(self):
         if self.commercial:

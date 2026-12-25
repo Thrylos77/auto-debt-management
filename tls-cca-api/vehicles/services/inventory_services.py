@@ -1,7 +1,8 @@
 """Transactional physical-inventory workflow services."""
 
 from django.core.exceptions import ValidationError
-from django.db import models, transaction
+from django.db import IntegrityError, models, transaction
+from django.db.models.functions import Lower, Trim
 from django.utils import timezone
 
 from core.events import (
@@ -31,6 +32,15 @@ def start_inventory(*, session, actor, request=None):
         if locked_session.status != InventorySession.DRAFT:
             raise ValidationError("Only draft inventories can be started.")
 
+        # Location → vehicle is the shared lock order used by receive, transfer
+        # and location adjustments. This prevents a transfer from slipping into
+        # the expected-stock snapshot while the inventory is being started.
+        locked_location = StockLocation.objects.select_for_update().get(
+            pk=locked_session.location_id
+        )
+        if not locked_location.is_active:
+            raise ValidationError("An inventory cannot be started for an inactive location.")
+
         now = timezone.now()
         locked_session.status = InventorySession.IN_PROGRESS
         locked_session.started_at = now
@@ -39,9 +49,10 @@ def start_inventory(*, session, actor, request=None):
         locked_session.save(update_fields=["status", "started_at", "started_by", "updated_at"])
 
         expected_vehicles = list(
-            VehicleUnit.objects.filter(
-                current_location=locked_session.location_id,
-            ).exclude(status=VehicleUnit.STATUS_ARCHIVED)
+            VehicleUnit.objects.select_for_update()
+            .filter(current_location_id=locked_location.pk)
+            .exclude(status=VehicleUnit.STATUS_ARCHIVED)
+            .order_by("pk")
         )
         existing_vehicle_ids = set(
             InventoryItem.objects.filter(session=locked_session).values_list("vehicle_id", flat=True)
@@ -119,18 +130,26 @@ def record_inventory_item(
         if observed_status not in dict(VehicleUnit.STATUS_CHOICES):
             raise ValidationError({"observed_status": "Unsupported vehicle status."})
 
+        normalized_reference = (scanned_reference or "").strip().upper()
         resolved_vehicle = vehicle
-        if resolved_vehicle is None and scanned_reference:
+        if resolved_vehicle is None and normalized_reference:
             resolved_vehicle = VehicleUnit.objects.filter(
-                stock_reference__iexact=scanned_reference.strip()
+                stock_reference__iexact=normalized_reference
             ).first()
 
         if resolved_vehicle is not None:
-            resolved_vehicle = VehicleUnit.objects.get(pk=resolved_vehicle.pk)
-            item = InventoryItem.objects.filter(
+            resolved_vehicle = VehicleUnit.objects.select_for_update().get(pk=resolved_vehicle.pk)
+            if normalized_reference and normalized_reference != resolved_vehicle.stock_reference.upper():
+                raise ValidationError(
+                    {"scanned_reference": "The scanned reference does not match the selected vehicle."}
+                )
+
+            item = InventoryItem.objects.select_for_update().filter(
                 session=locked_session,
                 vehicle=resolved_vehicle,
             ).first()
+            if item is not None and item.found:
+                raise ValidationError("This vehicle has already been scanned in the current inventory.")
             if item is None:
                 item = InventoryItem(
                     session=locked_session,
@@ -142,15 +161,23 @@ def record_inventory_item(
             item.observed_location = target_location
             item.observed_status = observed_status
             item.notes = (notes or "").strip()
-            item.scanned_reference = (scanned_reference or resolved_vehicle.stock_reference).strip()
+            item.scanned_reference = normalized_reference or resolved_vehicle.stock_reference
             item.scanned_at = timezone.now()
             item.scanned_by = actor
             item.full_clean()
             item.save()
             return item
 
-        if not scanned_reference.strip():
+        if not normalized_reference:
             raise ValidationError({"scanned_reference": "A vehicle or scanned stock reference is required."})
+
+        if InventoryItem.objects.filter(
+            session=locked_session,
+            vehicle__isnull=True,
+        ).annotate(
+            normalized_reference=Lower(Trim("scanned_reference"))
+        ).filter(normalized_reference=normalized_reference.lower()).exists():
+            raise ValidationError("This unknown stock reference has already been scanned in the current inventory.")
 
         item = InventoryItem(
             session=locked_session,
@@ -159,12 +186,28 @@ def record_inventory_item(
             observed_location=target_location,
             observed_status=observed_status,
             notes=(notes or "").strip(),
-            scanned_reference=scanned_reference.strip(),
+            scanned_reference=normalized_reference,
             scanned_at=timezone.now(),
             scanned_by=actor,
         )
         item.full_clean()
-        item.save(force_insert=True)
+        try:
+            # The session row lock serializes scans through this service. The
+            # unique index remains a final guard for alternate write paths.
+            with transaction.atomic():
+                item.save(force_insert=True)
+        except IntegrityError as exc:
+            duplicate_exists = InventoryItem.objects.filter(
+                session=locked_session,
+                vehicle__isnull=True,
+            ).annotate(
+                normalized_reference=Lower(Trim("scanned_reference"))
+            ).filter(normalized_reference=normalized_reference.lower()).exists()
+            if duplicate_exists:
+                raise ValidationError(
+                    "This unknown stock reference has already been scanned in the current inventory."
+                ) from exc
+            raise
         return item
 
 

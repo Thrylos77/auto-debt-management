@@ -41,10 +41,13 @@ class DebtSerializer(serializers.ModelSerializer):
 
 
 class RecoverySerializer(serializers.ModelSerializer):
-    """
-    Serializer for the Recovery model.
-    Handles the creation of a recovery payment.
-    """
+    """Create and display an immutable recovery record."""
+    idempotency_key = serializers.CharField(
+        max_length=100,
+        required=False,
+        allow_blank=False,
+        write_only=True,
+    )
     commercial_name = serializers.CharField(source='commercial.get_full_name', read_only=True)
     customer_display_name = serializers.CharField(source='term.debt.sale.customer.display_name', read_only=True)
 
@@ -52,7 +55,7 @@ class RecoverySerializer(serializers.ModelSerializer):
         model = Recovery
         fields = [
             'id', 'term', 'commercial', 'commercial_name', 'amount', 
-            'recovery_date', 'payment_mode', 'receipt', 'customer_display_name'
+            'recovery_date', 'payment_mode', 'receipt', 'customer_display_name', 'idempotency_key'
         ]
         read_only_fields = ('recovery_date', 'commercial', 'commercial_name', 'customer_display_name')
 
@@ -118,5 +121,5 @@ class HistoricalRecoverySerializer(serializers.ModelSerializer, HistoricalChange
         fields = [
             'history_id', 'history_date', 'history_type_display', 
             'history_user', 'changes', 'term', 'commercial', 
-            'amount', 'recovery_date', 'payment_mode', 'receipt'
+            'amount', 'recovery_date', 'payment_mode', 'receipt', 'idempotency_key'
         ]

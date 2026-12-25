@@ -1,6 +1,7 @@
 """receivables/tests/test_term_services.py"""
 import pytest
 from datetime import date
+from django.core.exceptions import ValidationError
 from decimal import Decimal
 
 from crm.models import Customer, Portfolio
@@ -123,3 +124,15 @@ def test_single_term_equals_full_amount(debt_factory):
     terms = list(debt.terms.all())
     assert len(terms) == 1
     assert terms[0].except_amount == Decimal('600.00')
+
+@pytest.mark.django_db
+def test_generated_terms_are_written_to_history_and_schedule_is_one_time(debt_factory):
+    debt = debt_factory(month_duration=3, total_amount=Decimal("100.00"))
+
+    term_services.generate_terms_for_debt(debt, debt.init_amount)
+    terms = list(debt.terms.all())
+
+    assert len(terms) == 3
+    assert all(term.history.count() == 1 for term in terms)
+    with pytest.raises(ValidationError, match="already exists"):
+        term_services.generate_terms_for_debt(debt, debt.init_amount)

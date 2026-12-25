@@ -46,8 +46,8 @@ def _reject_placeholder(name: str, value: str) -> None:
         raise RuntimeError(f"{name} still contains a placeholder value.")
 
 
-# Deployment profile and database must be explicit. Never silently run
-# production against the local SQLite fallback from base.py.
+# The production profile enforces security settings independently of the
+# selected database backend.
 _debug_value = _required_env("DJANGO_DEBUG").lower()
 if _debug_value not in {"false", "0", "f", "no", "off", "true", "1", "t", "yes", "on"}:
     raise RuntimeError("DJANGO_DEBUG must be an explicit boolean in production.")
@@ -61,20 +61,18 @@ if len(_secret_key) < 50:
 if SECRET_KEY != _secret_key:
     raise RuntimeError("The effective SECRET_KEY does not match DJANGO_SECRET_KEY.")
 
-_db_name = _required_env("DB_NAME")
-_db_user = _required_env("DB_USER")
-_db_password = _required_env("DB_PASSWORD")
-_db_host = _required_env("DB_HOST")
-_db_port = _required_env("DB_PORT")
-_reject_placeholder("DB_PASSWORD", _db_password)
-if DATABASES["default"]["ENGINE"] != "django.db.backends.postgresql":
-    raise RuntimeError("Production must use PostgreSQL; SQLite is not permitted.")
-if DATABASES["default"]["NAME"] != _db_name:
-    raise RuntimeError("Production database configuration is incomplete or inconsistent.")
-if not _db_user or not _db_host or not _db_port.isdigit() or not 1 <= int(_db_port) <= 65535:
-    raise RuntimeError("DB_USER, DB_HOST and a valid DB_PORT are required in production.")
-_reject_placeholder("DB_NAME", _db_name)
-_reject_placeholder("DB_USER", _db_user)
+# Database selection is intentionally independent from the production profile.
+# DB_ENGINE defaults to SQLite; a server backend is opt-in through DB_ENGINE and
+# requires DB_NAME in the shared settings builder. Backend credentials remain
+# optional because supported backends can use local/socket or external auth.
+for _database_variable in ("DB_NAME", "DB_USER", "DB_PASSWORD"):
+    _database_value = os.getenv(_database_variable, "").strip()
+    if _database_value:
+        _reject_placeholder(_database_variable, _database_value)
+
+_db_port = os.getenv("DB_PORT", "").strip()
+if _db_port and (not _db_port.isdigit() or not 1 <= int(_db_port) <= 65535):
+    raise RuntimeError("DB_PORT must be an integer between 1 and 65535 when provided.")
 
 _allowed_hosts = _required_env("ALLOWED_HOSTS")
 _reject_placeholder("ALLOWED_HOSTS", _allowed_hosts)

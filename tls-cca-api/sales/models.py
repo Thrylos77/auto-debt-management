@@ -1,12 +1,23 @@
 """ Sales Models """
 
 from django.db import models
+from django.core.exceptions import ValidationError
 from django.conf import settings
 from django.core.validators import MinValueValidator
 from simple_history.models import HistoricalRecords
 from django.utils.translation import gettext_lazy as _
 
 from crm.models import Customer, Portfolio
+
+class CreditSaleQuerySet(models.QuerySet):
+    """Force sale changes through save()/domain services so history is retained."""
+
+    def update(self, **kwargs):
+        raise RuntimeError("Credit sales must be changed through domain services.")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise RuntimeError("Credit sales must be changed through domain services.")
+
 
 class CreditSaleStatus(models.TextChoices):
     PENDING_APPROVAL = 'pending_approval', _('Pending Approval')
@@ -30,13 +41,59 @@ class CreditSale(models.Model):
     status = models.CharField(max_length=30, choices=CreditSaleStatus.choices, default=CreditSaleStatus.PENDING_APPROVAL)
     proof_doc = models.FileField(upload_to='docs/sales/', null=True, blank=True)
     history = HistoricalRecords()
+    objects = CreditSaleQuerySet.as_manager()
 
     class Meta:
         verbose_name = "Credit sale"
         verbose_name_plural = "Credit sales"
         ordering = ['-sale_date']
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(total_amount__gte=0),
+                name="sale_total_nonneg_ck",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(deposit__gte=0),
+                name="sale_deposit_nonneg_ck",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(deposit__lte=models.F("total_amount")),
+                name="sale_deposit_lte_total_ck",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(month_duration__gte=1),
+                name="sale_duration_pos_ck",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.deposit > self.total_amount:
+            raise ValidationError({"deposit": "Deposit cannot exceed the total sale amount."})
 
     def save(self, *args, **kwargs):
+        # Once a debt exists, its originating sale is financially locked.
+        # V08 will replace this legacy CreditSale aggregate with Sale.
+        if self.pk is not None:
+            previous = type(self).objects.filter(pk=self.pk).values(
+                "customer_id", "commercial_id", "portfolio_id", "total_amount",
+                "deposit", "month_duration", "first_due_date",
+            ).first()
+            if previous:
+                protected_fields = (
+                    "customer_id", "commercial_id", "portfolio_id", "total_amount",
+                    "deposit", "month_duration", "first_due_date",
+                )
+                changed = any(previous[field] != getattr(self, field) for field in protected_fields)
+                if changed:
+                    from django.apps import apps
+
+                    Debt = apps.get_model("receivables", "Debt")
+                    if Debt.objects.filter(sale_id=self.pk).exists():
+                        raise ValidationError(
+                            "An approved sale linked to a debt cannot be modified. "
+                            "Use a future compensating business operation instead."
+                        )
         # if no portfolio assigned, attempt to use first active portfolio of commercial
         if not self.portfolio and self.commercial:
             default_pf_qs = getattr(self.commercial, 'portfolios', None)

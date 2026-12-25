@@ -1,6 +1,6 @@
 """ receivables/views.py"""
 
-from rest_framework import viewsets, status, views
+from rest_framework import mixins, status, views, viewsets
 from rest_framework.response import Response
 from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import extend_schema
@@ -19,7 +19,7 @@ from .services.access_scope import (
 
 # Debts viewsets
 @extend_schema(tags=["Debts"])
-class DebtViewSet(AutoPermissionMixin, viewsets.ModelViewSet):
+class DebtViewSet(AutoPermissionMixin, viewsets.ReadOnlyModelViewSet):
     """
     ViewSet for managing debts (créances).
     Supports CRUD operations with filtering and permission-based access.
@@ -66,7 +66,7 @@ class DebtStatusUpdateView(AutoPermissionMixin, views.APIView):
 
 # Terms viewsets
 @extend_schema(tags=["Terms"])
-class TermViewSet(AutoPermissionMixin, viewsets.ModelViewSet):
+class TermViewSet(AutoPermissionMixin, viewsets.ReadOnlyModelViewSet):
     """
     ViewSet for managing payment terms (échéances).
     Supports CRUD operations with filtering and permission-based access.
@@ -86,7 +86,13 @@ class TermViewSet(AutoPermissionMixin, viewsets.ModelViewSet):
 
 # Recoveries viewsets
 @extend_schema(tags=["Recoveries"])
-class RecoveryViewSet(AutoPermissionMixin, viewsets.ModelViewSet):
+class RecoveryViewSet(
+    AutoPermissionMixin,
+    mixins.CreateModelMixin,
+    mixins.ListModelMixin,
+    mixins.RetrieveModelMixin,
+    viewsets.GenericViewSet,
+):
     """
     ViewSet for managing recoveries (recouvrements).
     Supports CRUD operations with filtering and permission-based access.

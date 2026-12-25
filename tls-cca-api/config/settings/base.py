@@ -4,9 +4,11 @@ Environment-specific modules override only what needs to differ.
 """
 
 import os
+from collections.abc import Mapping
 from pathlib import Path
 from datetime import timedelta
 
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -94,26 +96,78 @@ INSTALLED_APPS = [
     "reporting.apps.ReportingConfig",
 ]
 
-DB_NAME = os.getenv("DB_NAME")
-if DB_NAME:
-    DATABASES = {
-        "default": {
-            "ENGINE": "django.db.backends.postgresql",
-            "NAME": DB_NAME,
-            "USER": os.getenv("DB_USER", ""),
-            "PASSWORD": os.getenv("DB_PASSWORD", ""),
-            "HOST": os.getenv("DB_HOST", "localhost"),
-            "PORT": os.getenv("DB_PORT", "5432"),
-            "CONN_MAX_AGE": int(os.getenv("DB_CONN_MAX_AGE", "60")),
+_DATABASE_ENGINE_ALIASES = {
+    "sqlite": "django.db.backends.sqlite3",
+    "sqlite3": "django.db.backends.sqlite3",
+    "postgres": "django.db.backends.postgresql",
+    "postgresql": "django.db.backends.postgresql",
+    "mysql": "django.db.backends.mysql",
+    "oracle": "django.db.backends.oracle",
+    "mssql": "mssql",
+}
+_SQLITE_ENGINE = "django.db.backends.sqlite3"
+
+
+def _build_database_config(environ: Mapping[str, str]) -> dict[str, object]:
+    """Build Django's default database config from optional environment values.
+
+    SQLite remains the zero-configuration fallback. Server database backends
+    are selected explicitly through DB_ENGINE and require a database name.
+    Full backend paths are accepted so a separately installed third-party
+    backend can be selected without hard-coding it into this project.
+    """
+    configured_engine = environ.get("DB_ENGINE", "").strip()
+    database_name = environ.get("DB_NAME", "").strip()
+    if not configured_engine and database_name:
+        raise ImproperlyConfigured(
+            "Set DB_ENGINE explicitly when DB_NAME is configured; otherwise omit "
+            "both values to use the SQLite fallback."
+        )
+
+    engine = (
+        _DATABASE_ENGINE_ALIASES.get(configured_engine.lower(), configured_engine)
+        if configured_engine
+        else _SQLITE_ENGINE
+    )
+
+    raw_connection_age = environ.get(
+        "DB_CONN_MAX_AGE", "0" if engine == _SQLITE_ENGINE else "60"
+    ).strip()
+    try:
+        connection_age = int(raw_connection_age)
+    except (TypeError, ValueError) as exc:
+        raise ImproperlyConfigured(
+            "DB_CONN_MAX_AGE must be a non-negative integer."
+        ) from exc
+    if connection_age < 0:
+        raise ImproperlyConfigured("DB_CONN_MAX_AGE must be a non-negative integer.")
+
+    if engine == _SQLITE_ENGINE:
+        return {
+            "ENGINE": engine,
+            "NAME": database_name or BASE_DIR / "db.sqlite3",
+            "CONN_MAX_AGE": connection_age,
         }
+
+    if not database_name:
+        raise ImproperlyConfigured(
+            "DB_NAME is required when DB_ENGINE selects a non-SQLite backend."
+        )
+
+    return {
+        "ENGINE": engine,
+        "NAME": database_name,
+        "USER": environ.get("DB_USER", "").strip(),
+        "PASSWORD": environ.get("DB_PASSWORD", ""),
+        "HOST": environ.get("DB_HOST", "").strip(),
+        "PORT": environ.get("DB_PORT", "").strip(),
+        "CONN_MAX_AGE": connection_age,
     }
-else:
-    DATABASES = {
-        "default": {
-            "ENGINE": "django.db.backends.sqlite3",
-            "NAME": BASE_DIR / "db.sqlite3",
-        }
-    }
+
+
+DATABASES = {"default": _build_database_config(os.environ)}
+DB_ENGINE = DATABASES["default"]["ENGINE"]
+DB_NAME = DATABASES["default"]["NAME"]
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},

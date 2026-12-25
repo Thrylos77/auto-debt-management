@@ -11,7 +11,7 @@ from rest_framework.exceptions import PermissionDenied
 
 from crm.models import Customer, Portfolio
 from rbac.models import Permission, Role, RoleAssignment
-from receivables.models import Debt, Recovery, Term
+from receivables.models import Debt, Recovery, Term, TermStatus
 from receivables.services.recovery_services import create_recovery
 from receivables.services.access_scope import (
     get_debts_for_user,
@@ -31,7 +31,12 @@ def _grant(user, code):
 
 
 def _financial_chain(commercial, suffix):
-    portfolio = Portfolio.objects.create(ref=f"PF_SCOPE_{suffix}", commercial=commercial)
+    """Build one internally consistent debt/term/recovery test scenario."""
+    portfolio = Portfolio.objects.create(
+        ref=f"PF_SCOPE_{suffix}",
+        commercial=commercial,
+        balance=Decimal("875.00"),
+    )
     customer = Customer.objects.create(phone=f"+2410600{suffix:04d}", portfolio=portfolio)
     sale = CreditSale.objects.create(
         customer=customer,
@@ -39,19 +44,21 @@ def _financial_chain(commercial, suffix):
         portfolio=portfolio,
         total_amount=Decimal("1000.00"),
         deposit=Decimal("100.00"),
-        month_duration=3,
+        month_duration=1,
     )
     debt = Debt.objects.create(
         sale=sale,
         init_amount=Decimal("900.00"),
-        balance=Decimal("900.00"),
+        balance=Decimal("875.00"),
         regulation_mode="TEST",
-        month_duration=3,
+        month_duration=1,
     )
     term = Term.objects.create(
         debt=debt,
         term_date=date.today(),
-        except_amount=Decimal("300.00"),
+        except_amount=Decimal("900.00"),
+        pay_amount=Decimal("25.00"),
+        term_status=TermStatus.PARTIALLY_PAID,
     )
     recovery = Recovery.objects.create(
         term=term,
@@ -151,16 +158,25 @@ def test_recovery_create_all_is_a_separate_explicit_write_grant():
         email="recovery_scope_global_target@example.com",
         password="x",
     )
-    _, foreign_term, _ = _financial_chain(other, 17)
+    foreign_debt, foreign_term, _ = _financial_chain(other, 17)
     _grant(owner, "recovery.create")
     _grant(owner, "recovery.create_all")
 
-    assert create_recovery(
+    recovery = create_recovery(
         commercial=owner,
         term=foreign_term,
         amount=Decimal("10.00"),
         payment_mode="cash",
-    ).pk is not None
+    )
+
+    assert recovery.pk is not None
+    foreign_debt.refresh_from_db()
+    foreign_term.refresh_from_db()
+    portfolio = foreign_debt.sale.portfolio
+    portfolio.refresh_from_db()
+    assert foreign_debt.balance == Decimal("865.00")
+    assert foreign_term.pay_amount == Decimal("35.00")
+    assert portfolio.balance == Decimal("865.00")
 
 
 @pytest.mark.django_db
@@ -214,7 +230,7 @@ def test_recovery_list_all_does_not_grant_cross_portfolio_update():
         format="json",
     )
 
-    assert response.status_code == 404
+    assert response.status_code == 405
     foreign_recovery.refresh_from_db()
     assert foreign_recovery.amount == Decimal("25.00")
 
@@ -239,9 +255,9 @@ def test_debt_list_all_does_not_grant_cross_portfolio_update():
         format="json",
     )
 
-    assert response.status_code == 404
+    assert response.status_code == 405
     foreign_debt.refresh_from_db()
-    assert foreign_debt.month_duration == 3
+    assert foreign_debt.month_duration == 1
 
 
 @pytest.mark.django_db
@@ -253,6 +269,7 @@ def test_term_list_all_does_not_grant_cross_portfolio_update():
         username="term_scope_read_owner", email="term_scope_read_owner@example.com", password="x"
     )
     _, foreign_term, _ = _financial_chain(owner, 22)
+    original_pay_amount = foreign_term.pay_amount
     _grant(actor, "term.list_all")
     _grant(actor, "term.update")
 
@@ -264,6 +281,6 @@ def test_term_list_all_does_not_grant_cross_portfolio_update():
         format="json",
     )
 
-    assert response.status_code == 404
+    assert response.status_code == 405
     foreign_term.refresh_from_db()
-    assert foreign_term.pay_amount == Decimal("0.00")
+    assert foreign_term.pay_amount == original_pay_amount

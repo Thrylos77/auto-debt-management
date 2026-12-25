@@ -1,14 +1,10 @@
 # Git
 .git
 
-# Environments
+# Local configuration and secrets
 .env
-.venv
-env/
-venv/
-ENV/
-env.bak
-venv.bak
+.env.*
+!.env.example
 
 # IDE-specific
 .idea/
@@ -22,14 +18,24 @@ Thumbs.db
 
 # --- Python / Django ---
 __pycache__/
-.pytest_cache/
 *.py[cod]
+*.pyo
+.venv/
+venv/
 *$py.class
 *.so
 *.log
 local_settings.py
 db.sqlite3
+*.sqlite3
 db.sqlite3-journal
+
+# Tests and tooling
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
 
 # Poetry
 .poetry-cache/
@@ -45,4 +51,4 @@ dist/
 tls-cca-api/docs/Fonctionnalité-Control.txt
 docs/*.png
 docs/*.xlsx
-**/vehicles/images/
+*/vehicles/images/

@@ -107,7 +107,9 @@ Permissions couvertes (extrait) : `user.*`, `user_history.*`, `permission.*`,
   activité depuis une durée configurable (par défaut **48 mois / 4 ans**).
 - **Portefeuilles (`Portfolio`)** : création, attribution et **transfert**.
   Chaque portefeuille appartient à un commercial et possède une référence unique
-  (`PF-XXX`), un solde (`balance`) et un statut `active`.
+  (`PF-XXX`), un statut `active` et un solde agrégé (`balance`) correspondant au
+  total restant des dettes issues des ventes qui lui sont rattachées. Ce solde
+  augmente à l'approbation d'une vente à crédit et diminue à chaque recouvrement.
 
 #### Assignation / transfert de portefeuille *(fonctionnalité métier)*
 
@@ -163,8 +165,8 @@ Permissions couvertes (extrait) : `user.*`, `user_history.*`, `permission.*`,
   client est désactivé si sa dernière activité (vente, dette close ou création)
   est antérieure à ce seuil.
 - **Portefeuilles** : référence unique `PF-XXX` ; `on_delete=PROTECT` sur le
-  commercial ; solde ≥ 0 ; transfert journalisé ; le commercial cible doit être
-  actif.
+  commercial ; solde agrégé des dettes restantes ≥ 0, protégé par contrainte SQL ;
+  transfert journalisé ; le commercial cible doit être actif.
 - **Dettes** : le **solde restant ne peut pas dépasser le montant initial**
   (`Debt.clean()`), montants ≥ 0 (validators `MinValueValidator`).
 - **Portefeuille par défaut** : une vente sans portefeuille utilise le premier

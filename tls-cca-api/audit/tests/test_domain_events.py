@@ -3,16 +3,14 @@
 from decimal import Decimal
 
 import pytest
-from django.utils import timezone
 
 from audit.models import AuditEvent
 from crm.models import Portfolio
 from crm.services.portfolio_services import create_portfolio_for_commercial
 from receivables.models import Debt, Term
 from receivables.services.recovery_services import create_recovery
-from sales.models import CreditSale
+from sales.models import CreditSale, CreditSaleStatus
 from sales.services.creditsale_services import update_credit_sale_status
-from sales.models import CreditSaleStatus
 
 
 @pytest.mark.django_db
@@ -75,17 +73,13 @@ class TestDomainAuditEvents:
             portfolio=portfolio,
             total_amount=Decimal("500.00"),
         )
-        debt = Debt.objects.create(
-            sale=sale,
-            init_amount=Decimal("500.00"),
-            balance=Decimal("500.00"),
+        update_credit_sale_status(
+            sale,
+            CreditSaleStatus.APPROVED,
+            user=new_user,
         )
-        term = Term.objects.create(
-            debt=debt,
-            term_date=timezone.localdate(),
-            except_amount=Decimal("500.00"),
-            pay_amount=Decimal("0.00"),
-        )
+        debt = Debt.objects.get(sale=sale)
+        term = Term.objects.get(debt=debt)
 
         recovery = create_recovery(
             commercial=new_user,
@@ -105,5 +99,9 @@ class TestDomainAuditEvents:
         assert event.metadata["amount"] == "100.00"
 
         debt.refresh_from_db()
+        term.refresh_from_db()
+        portfolio.refresh_from_db()
         assert debt.balance == Decimal("400.00")
+        assert term.pay_amount == Decimal("100.00")
+        assert portfolio.balance == Decimal("400.00")
 

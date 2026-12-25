@@ -35,6 +35,29 @@ def _default_duration_hours() -> int:
     )
 
 
+
+
+def _lock_reservation_and_vehicle(reservation):
+    """Lock the vehicle before its reservation, matching reserve_vehicle()."""
+    reservation_id = getattr(reservation, "pk", None)
+    if reservation_id is None:
+        raise ValidationError("A persisted reservation is required.")
+
+    vehicle_id = (
+        VehicleReservation.objects.filter(pk=reservation_id)
+        .values_list("vehicle_id", flat=True)
+        .first()
+    )
+    if vehicle_id is None:
+        raise VehicleReservation.DoesNotExist
+
+    vehicle = VehicleUnit.objects.select_for_update().get(pk=vehicle_id)
+    locked_reservation = VehicleReservation.objects.select_for_update().get(pk=reservation_id)
+    if locked_reservation.vehicle_id != vehicle.pk:
+        raise ValidationError("The reservation vehicle changed during the operation.")
+    return locked_reservation, vehicle
+
+
 def reserve_vehicle(
     *,
     vehicle,
@@ -179,10 +202,9 @@ def _release_locked_reservation(
 def release_reservation(*, reservation, actor, reason="", request=None):
     """Release an active reservation and return the vehicle to stock."""
     with transaction.atomic():
-        locked = VehicleReservation.objects.select_for_update().select_related("vehicle").get(pk=reservation.pk)
+        locked, vehicle = _lock_reservation_and_vehicle(reservation)
         if not ReservationPolicy.can_release(actor, locked):
             raise PermissionError("You do not have permission to release this reservation.")
-        vehicle = VehicleUnit.objects.select_for_update().get(pk=locked.vehicle_id)
         released = _release_locked_reservation(
             locked,
             vehicle,
@@ -225,14 +247,13 @@ def _expire_locked_reservation(reservation, vehicle, *, actor=None, request=None
 def expire_reservation(*, reservation, actor=None, request=None):
     """Expire one reservation only after its deadline has passed."""
     with transaction.atomic():
-        locked = VehicleReservation.objects.select_for_update().select_related("vehicle").get(pk=reservation.pk)
+        locked, vehicle = _lock_reservation_and_vehicle(reservation)
         if not ReservationPolicy.can_expire(actor, locked):
             raise PermissionError("You do not have permission to expire reservations.")
         if locked.status != VehicleReservation.ACTIVE:
             raise ValidationError("Only active reservations can expire.")
         if locked.expires_at > timezone.now():
             raise ValidationError("Reservation has not reached its expiration time.")
-        vehicle = VehicleUnit.objects.select_for_update().get(pk=locked.vehicle_id)
         return _expire_locked_reservation(locked, vehicle, actor=actor, request=request)
 
 
@@ -265,10 +286,9 @@ def convert_reservation_to_sale(*, reservation, sale_reference, actor, request=N
         raise ValidationError({"sale_reference": "Sale reference is required."})
 
     with transaction.atomic():
-        locked = VehicleReservation.objects.select_for_update().get(pk=reservation.pk)
+        locked, vehicle = _lock_reservation_and_vehicle(reservation)
         if not ReservationPolicy.can_convert_to_sale(actor, locked):
             raise PermissionError("You do not have permission to convert this reservation.")
-        vehicle = VehicleUnit.objects.select_for_update().get(pk=locked.vehicle_id)
         now = timezone.now()
         locked.status = VehicleReservation.CONVERTED_TO_SALE
         locked.released_at = now

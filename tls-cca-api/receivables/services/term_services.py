@@ -1,25 +1,22 @@
-""" receivables/services/term_services.py """
+"""Payment-schedule generation for legacy receivables."""
 
 from calendar import monthrange
 from datetime import date
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from dateutil.relativedelta import relativedelta
+from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.utils import timezone
 
-from receivables.models import Term, TermStatus
+from receivables.models import Debt, Term, TermStatus
+
+_CENT = Decimal("0.01")
 
 
 def _term_dates(debt, count):
-    """
-    Returns the list of term due dates (``count`` entries).
-
-    The due day is anchored on the sale's ``first_due_date`` when provided,
-    otherwise on the debt ``start_date`` (the first term is then due one month
-    after that date). When a month is shorter than the anchor day, the term
-    falls on the last day of that month (e.g. 31 Jan -> 28/29 Feb -> 31 Mar).
-    """
-    first_due = getattr(debt.sale, 'first_due_date', None)
+    """Return monthly due dates anchored on the selected first due day."""
+    first_due = getattr(debt.sale, "first_due_date", None)
     if first_due:
         anchor = first_due
         first_term = first_due
@@ -36,40 +33,46 @@ def _term_dates(debt, count):
     return dates
 
 
+@transaction.atomic
 def generate_terms_for_debt(debt, amount):
-    """
-    Generates the payment schedule (Terms) for a Debt by splitting ``amount``
-    into ``debt.month_duration`` monthly installments.
+    """Generate a complete installment schedule exactly once for a debt.
 
-    The last term absorbs the rounding remainder so that the sum of all
-    ``except_amount`` equals ``amount`` exactly.
-
-    Returns the rounded monthly installment amount (to be stored on
-    ``Debt.monthly_payment``).
+    Individual ``save()`` calls are deliberate: ``bulk_create`` bypasses the
+    model signals used by django-simple-history and leaves the initial schedule
+    absent from the financial history.
     """
-    duration = max(int(debt.month_duration or 1), 1)
-    monthly_amount = (Decimal(amount) / Decimal(duration)).quantize(
-        Decimal('0.01'), rounding=ROUND_HALF_UP
+    locked_debt = Debt.objects.select_for_update().get(pk=debt.pk)
+    if Term.objects.filter(debt=locked_debt).exists():
+        raise ValidationError("A payment schedule already exists for this debt.")
+
+    try:
+        total_amount = Decimal(str(amount))
+    except (InvalidOperation, TypeError, ValueError) as exc:
+        raise ValidationError({"amount": "A valid schedule amount is required."}) from exc
+    if not total_amount.is_finite() or total_amount < 0:
+        raise ValidationError({"amount": "Schedule amount cannot be negative."})
+    if total_amount != total_amount.quantize(_CENT):
+        raise ValidationError({"amount": "Schedule amount cannot have more than two decimal places."})
+
+    duration = max(int(locked_debt.month_duration or 1), 1)
+    monthly_amount = (total_amount / Decimal(duration)).quantize(
+        _CENT,
+        rounding=ROUND_HALF_UP,
     )
 
-    terms = []
-    remaining = Decimal(amount)
-    for index, term_date in enumerate(_term_dates(debt, duration)):
+    remaining = total_amount
+    for index, term_date in enumerate(_term_dates(locked_debt, duration)):
         except_amount = monthly_amount
         if index == duration - 1:
-            # Last term absorbs the rounding remainder to reach the exact total
-            except_amount = remaining.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+            except_amount = remaining.quantize(_CENT, rounding=ROUND_HALF_UP)
 
-        terms.append(
-            Term(
-                debt=debt,
-                term_date=term_date,
-                except_amount=except_amount,
-                pay_amount=Decimal('0.00'),
-                term_status=TermStatus.UNPAID,
-            )
+        Term.objects.create(
+            debt=locked_debt,
+            term_date=term_date,
+            except_amount=except_amount,
+            pay_amount=Decimal("0.00"),
+            term_status=TermStatus.UNPAID,
         )
         remaining -= except_amount
 
-    Term.objects.bulk_create(terms)
     return monthly_amount

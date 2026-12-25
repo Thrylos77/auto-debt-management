@@ -1,6 +1,7 @@
 """ SALES Serializers"""
 
 from rest_framework import serializers
+from django.core.exceptions import ValidationError as DjangoValidationError
 
 from core.mixins.serializers import HistoricalChangesMixin
 from crm.services.customer_services import can_create_sale_for_customer
@@ -52,6 +53,28 @@ class CreditSaleSerializer(serializers.ModelSerializer):
         # Automatically set the commercial to the user making the request
         validated_data['commercial'] = self.context['request'].user
         return super().create(validated_data)
+
+    def validate(self, attrs):
+        total_amount = attrs.get(
+            "total_amount",
+            getattr(self.instance, "total_amount", None),
+        )
+        deposit = attrs.get("deposit", getattr(self.instance, "deposit", None))
+        if total_amount is not None and deposit is not None and deposit > total_amount:
+            raise serializers.ValidationError(
+                {"deposit": "Deposit cannot exceed the total sale amount."}
+            )
+        return attrs
+
+    def update(self, instance, validated_data):
+        for attribute, value in validated_data.items():
+            setattr(instance, attribute, value)
+        try:
+            instance.save()
+        except DjangoValidationError as exc:
+            detail = getattr(exc, "message_dict", None) or exc.messages
+            raise serializers.ValidationError(detail) from exc
+        return instance
 
 class ChangeCreditSaleStatusSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=CreditSaleStatus.choices)

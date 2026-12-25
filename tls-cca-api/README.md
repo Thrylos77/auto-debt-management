@@ -270,30 +270,104 @@ poetry run pytest vehicles/tests -v
 
 ## V07.1 — Enterprise Stabilization & Security Hardening
 
-V07.1 consolide les fondations des vagues précédentes sans introduire de SaaS/multi-tenant ni anticiper les agrégats métier de V08 et V09.
+V07.1 consolide les fondations des vagues précédentes sans introduire de SaaS/multi-tenant et sans anticiper les agrégats métier des Vagues 8 et 9.
 
-- **Temps 1 — Security & Access Control :** RBAC, acteurs système, Django Admin, confidentialité des données financières et configuration de production. Voir `docs/README-V07.1-1.md`.
-- **Temps 2 — Financial & Data Integrity :** opérations de recouvrement atomiques, invariants financiers, protection des historiques, approbation transactionnelle des ventes legacy, cohérence des réservations et inventaires. Voir `docs/V07.1-TIME-2-FINANCIAL-DATA-INTEGRITY.md`.
-- **Temps 3 — Platform Reliability :** stockage documentaire, Transactional Outbox, reprise des notifications et fiabilité de l'audit (à réaliser).
-- **Validation finale :** tests complets, migrations, OpenAPI et non-régression multi-applications (à réaliser après les trois temps).
+- **Temps 1 — Security & Access Control :** consolidation du RBAC, des acteurs système, de Django Admin, de la confidentialité des données financières et de la configuration de production. Le document de référence du Temps 1 reste `docs/README-V07.1-1.md`.
+- **Temps 2 — Financial & Data Integrity :** terminé et validé. Les règles, invariants, migrations et commandes de validation sont documentés directement dans cette section du README.
+- **Temps 3 — Platform Reliability :** à réaliser. Le travail portera sur le stockage documentaire, le Transactional Outbox, la fiabilité des notifications et l'audit réseau. Sa documentation sera intégrée directement dans ce README, sans créer de document `V07.1-TIME-3` séparé.
+- **Validation finale de V07.1 :** à réaliser après le Temps 3 : tests globaux, migrations, OpenAPI, configuration de production et non-régression multi-applications.
 
-### Validation du Temps 2
+### Temps 2 — Financial & Data Integrity
 
-Les tests utilisent le moteur sélectionné dans `.env` : SQLite par défaut, ou PostgreSQL lorsque `DB_ENGINE=postgresql`. Il n'existe pas de second module de settings ni de variables `TEST_POSTGRES_*` à maintenir.
+#### Objectif et limites
+
+Le Temps 2 consolide les opérations financières et les mouvements de stock existants. Il reste compatible avec le flux historique `CreditSale` / `Debt` / `Term` / `Recovery`. Il ne crée pas les futurs agrégats commerciaux `Sale` de V08 ni les abstractions `PaymentTransaction` / `PaymentDocument` prévues pour V09.
+
+#### Recouvrements et créances
+
+- Le recouvrement verrouille la créance puis l'échéance (`Debt → Term`) avant les contrôles et les écritures financières.
+- Le montant doit être positif, respecter la précision monétaire prise en charge, utiliser un mode de paiement connu et ne pas dépasser le solde de l'échéance ni celui de la dette.
+- Une clé `idempotency_key` facultative, limitée à l'acteur, permet de rejouer une même demande sans enregistrer un second paiement. Réutiliser la même clé pour une demande différente est refusé. Cette protection reste limitée au flux legacy et ne préimplémente pas l'abstraction générale attendue ultérieurement.
+- Les enregistrements `Recovery` sont immuables au niveau du modèle et du queryset. Les relations financières utilisent `PROTECT`, ce qui empêche la suppression d'une dette ou d'une échéance qui possède un historique de recouvrement.
+- Les mises à jour en masse de `Debt` et `Term` sont interdites afin de préserver les historiques `django-simple-history`. Les montants d'origine de la dette et les caractéristiques contractuelles de l'échéance ne peuvent pas être réécrits après leur établissement.
+- La génération du calendrier est transactionnelle et ne peut être exécutée qu'une seule fois. Chaque échéance est sauvegardée individuellement afin de créer son historique.
+- Le recalcul des statuts verrouille les dettes puis leurs échéances et s'appuie sur les dates réelles des échéances plutôt que sur une approximation de durée mensuelle.
+- Les ViewSets de dettes et d'échéances sont en lecture seule. Le ViewSet des recouvrements expose la création, la liste et le détail, sans modification ni suppression.
+
+#### Atomicité des ventes legacy et agrégat de portefeuille
+
+- L'approbation d'une `CreditSale`, la création de la `Debt`, la génération des `Term` et le changement de statut sont exécutés dans une seule transaction.
+- La ligne `CreditSale` est verrouillée avant validation afin d'empêcher deux approbations concurrentes de créer deux dettes.
+- Les montants de vente sont protégés par validation applicative et contraintes SQL. Après création de la dette, les données financières d'origine de la vente ne peuvent plus être modifiées.
+- `Portfolio.balance` représente le total des soldes des dettes encore ouvertes issues des ventes rattachées au portefeuille.
+- L'approbation d'une vente incrémente cet agrégat une seule fois. Chaque recouvrement le décrémente dans la même transaction que la mise à jour de la dette et de l'échéance. Le portefeuille est verrouillé pendant la modification et son historique est conservé.
+- Un contrôle d'intégrité refuse un recouvrement lorsque le solde du portefeuille ne permet pas de couvrir le montant demandé. Ce contrôle ne doit pas être contourné par une permission d'accès globale.
+- La migration `crm.0006_portfolio_outstanding_balance` reconstruit l'agrégat à partir des soldes de dettes existantes, puis ajoute une contrainte SQL interdisant un solde négatif.
+
+#### Stock, réservations et inventaires
+
+- L'ordre commun de verrouillage des opérations touchant un emplacement est `StockLocation → VehicleUnit`. Les emplacements sont verrouillés dans un ordre déterministe par identifiant.
+- Le démarrage d'un inventaire verrouille la session, l'emplacement puis les véhicules inclus dans le snapshot.
+- Les réservations, libérations, expirations et conversions verrouillent le véhicule avant la réservation afin de réduire les risques d'interblocage et d'affectation concurrente incohérente.
+- Un véhicule déjà scanné et une référence inconnue déjà enregistrée dans la même session sont explicitement refusés.
+- Les références inconnues sont normalisées en majuscules et débarrassées des espaces périphériques. Une contrainte unique sur `(session, Lower(Trim(scanned_reference)))` protège également les écritures concurrentes et les chemins qui contourneraient le service.
+- La migration vérifie les éventuels doublons historiques avant la création de l'index unique.
+
+#### Migrations du Temps 2
+
+Les migrations ajoutées pour matérialiser les invariants sont :
+
+| Application | Migration | Objet |
+|---|---|---|
+| `sales` | `0003_v071_sale_financial_constraints` | Précontrôles des ventes existantes et contraintes sur les montants et la durée. |
+| `receivables` | `0004_v071_financial_integrity` | Précontrôles des dettes, échéances et recouvrements ; relations `PROTECT` ; clé d'idempotence et contraintes financières. |
+| `receivables` | `0005_alter_historicalrecovery_amount_and_more` | Alignement de la précision et des validateurs des montants sur les modèles historiques et actifs. |
+| `vehicles` | `0002_v071_inventory_scan_uniqueness` | Contrôle et normalisation des références scannées, puis unicité par session. |
+| `crm` | `0006_portfolio_outstanding_balance` | Réconciliation de `Portfolio.balance` à partir des dettes restantes et contrainte de non-négativité. |
+
+Les précontrôles des ventes, dettes, échéances, recouvrements et références d'inventaire interrompent volontairement la migration si les données existantes violent les nouveaux invariants. Ils ne corrigent pas silencieusement les écritures financières. La migration CRM constitue une exception intentionnelle : `Portfolio.balance` est un agrégat dérivé, donc il est reconstruit depuis les soldes de dettes rattachées avant l'activation de la contrainte SQL.
+
+#### Configuration SGBD et tests PostgreSQL
+
+La sélection du SGBD reste centralisée dans `DB_ENGINE`. Lorsque `DB_ENGINE` et `DB_NAME` sont absents, SQLite est utilisé comme fallback. Le profil `config.settings.test` conserve le moteur sélectionné : les tests généraux s'exécutent donc sur PostgreSQL lorsque `DB_ENGINE=postgresql` est configuré, et sur SQLite lorsque le fallback est utilisé.
+
+Pour PostgreSQL, définir `DB_ENGINE=postgresql`, `DB_NAME` et les paramètres de connexion dans `.env`. La base applicative doit exister avant `migrate`. En revanche, Django crée automatiquement la base de test, généralement nommée `test_<DB_NAME>`, à condition que le compte dispose des droits nécessaires, notamment `CREATEDB`. Aucun `TEST_POSTGRES_*` ni module de settings PostgreSQL distinct n'est nécessaire.
+
+Les alias `mysql`, `oracle` et `mssql` restent sélectionnables, mais cette sélection ne constitue pas une certification de portabilité. Les drivers, migrations, contraintes, fonctions SQL et comportements de verrouillage devront être validés séparément pour chaque moteur avant de déclarer leur compatibilité.
+
+#### Validation du Temps 2
+
+La validation finale du Temps 2 a été exécutée par le développeur sur PostgreSQL. Après correction des scénarios de tests d'audit et de contrôle de portée d'accès pour construire des fixtures financières conformes aux invariants de portefeuille, la suite complète a été confirmée verte : **358 tests réussis, aucun échec**.
+
+Les tests d'audit et de portée d'accès utilisent désormais des données financières cohérentes. Ils vérifient que les événements d'audit sont bien produits et qu'une permission de lecture globale ou une permission d'écriture globale ne contourne pas les invariants de solde et de périmètre. Les services métier et le contrôle d'intégrité de `recovery_services.py` ont été conservés.
+
+Commandes de contrôle des migrations et de la configuration :
 
 ```powershell
-# Suite générale : utilise le moteur sélectionné dans .env
-poetry run pytest -q
-
-# Contrôles de cohérence des migrations et des settings
 poetry run python manage.py makemigrations --check --dry-run --settings=config.settings.test
 poetry run python manage.py check --settings=config.settings.test
 poetry run python manage.py migrate --plan --settings=config.settings.test
+poetry run python manage.py migrate --settings=config.settings.test
 ```
 
-Pour lancer explicitement les tests de concurrence PostgreSQL, vérifier d'abord le moteur actif. Cette pré-vérification fait échouer la commande si SQLite est sélectionné, au lieu de laisser les tests PostgreSQL être simplement ignorés :
+Tests financiers ciblés :
+
+```powershell
+poetry run pytest -q crm/tests/test_models.py sales/tests/test_financial_atomicity.py receivables/tests/test_recovery_integrity.py
+poetry run pytest -q audit/tests/test_domain_events.py receivables/tests/test_access_scope.py
+```
+
+Avant d'exécuter les tests de concurrence, vérifier explicitement que PostgreSQL est le moteur actif. La pré-vérification doit échouer immédiatement si SQLite est sélectionné :
 
 ```powershell
 poetry run python -c "import os; os.environ.setdefault('DJANGO_SETTINGS_MODULE','config.settings.test'); import django; django.setup(); from django.db import connection; assert connection.vendor == 'postgresql', f'PostgreSQL requis, moteur actif : {connection.vendor}'"
 poetry run pytest -q receivables/tests/test_postgres_concurrency.py vehicles/tests/test_postgres_concurrency.py
 ```
+
+Suite complète :
+
+```powershell
+poetry run pytest -q
+```
+
+Le Temps 2 est clôturé. Le Temps 3 doit poursuivre la même exigence de validation et documenter directement ses résultats et commandes dans ce README.
