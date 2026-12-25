@@ -70,12 +70,10 @@ def assign_portfolio(
     if to_commercial is None:
         raise ValidationError("A target commercial is required to assign a portfolio.")
 
-    locked_portfolio = (
-        Portfolio.objects
-        .select_for_update()
-        .select_related("commercial")
-        .get(pk=portfolio.pk)
-    )
+    # Lock only the portfolio row. ``commercial`` is nullable, so joining it
+    # into a SELECT ... FOR UPDATE makes PostgreSQL reject the nullable side
+    # of the outer join. The owner is loaded lazily only when it is needed.
+    locked_portfolio = Portfolio.objects.select_for_update().get(pk=portfolio.pk)
 
     if not PortfolioPolicy.can_assign(
         transferred_by,

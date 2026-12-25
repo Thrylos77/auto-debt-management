@@ -67,6 +67,26 @@ These instructions will get you a copy of the project up and running on your loc
    poetry run python manage.py sync_rbac --strict
    ```
 
+### Configuration du SGBD
+
+Aucun moteur n'est imposé par défaut : sans `DB_ENGINE` ni `DB_NAME`, l'application utilise SQLite dans `db.sqlite3`. Il n'est donc pas nécessaire de renseigner les variables `DB_*` pour démarrer en local ou lancer la suite de tests standard. Pour éviter une sélection implicite du mauvais moteur, `DB_NAME` sans `DB_ENGINE` provoque une erreur de configuration. Le profil `config.settings.test` reprend le même moteur : les tests utilisent donc PostgreSQL lorsque `DB_ENGINE=postgresql` est défini dans `.env`, et SQLite lorsque le fallback est utilisé.
+
+Pour utiliser PostgreSQL dans l'environnement de développement, renseigner explicitement le fichier `.env` :
+
+```dotenv
+DB_ENGINE=postgresql
+DB_NAME=tls_cca
+DB_USER=postgres
+DB_PASSWORD=<mot-de-passe>
+DB_HOST=127.0.0.1
+DB_PORT=5432
+DB_CONN_MAX_AGE=60
+```
+
+Les alias `sqlite`, `postgresql`/`postgres`, `mysql`, `oracle` et `mssql` sont reconnus. Un chemin de backend Django complet (ou l'identifiant d'un backend tiers installé) peut également être fourni à `DB_ENGINE`. Le nom `DB_NAME` est requis pour un backend serveur ; pour personnaliser le fichier SQLite, définir explicitement `DB_ENGINE=sqlite` et `DB_NAME=./chemin/local.sqlite3`. Les identifiants et paramètres de connexion sont fournis selon les besoins du SGBD.
+
+La dépendance `psycopg` du projet permet d'utiliser PostgreSQL. Pour une base PostgreSQL applicative, la base `DB_NAME` doit exister avant `migrate` : Django ne crée pas la base principale. En revanche, le runner de tests Django crée automatiquement la base de test (par défaut `test_<DB_NAME>`) et la supprime après les tests, sauf option de conservation/réutilisation. Le compte PostgreSQL doit donc avoir les droits nécessaires, notamment `CREATEDB`. Cette phase ne certifie pas encore la portabilité complète des migrations et requêtes vers MySQL, Oracle ou SQL Server : leurs drivers et, le cas échéant, leurs backends spécifiques devront être installés et validés lors du chantier de compatibilité SGBD. Aucune dépendance supplémentaire n'est ajoutée ici.
+
 ## Running the Application
 
 To run the development server, use the following command:
@@ -171,7 +191,7 @@ Avant installation de cette version, ajoutez la dépendance CORS :
 poetry add django-cors-headers
 ```
 
-En production, `DJANGO_SECRET_KEY`, `JWT_SIGNING_KEY`, `JWT_AUDIENCE`, `JWT_ISSUER`, `DB_NAME`, `ALLOWED_HOSTS`, `TOTP_ENCRYPTION_KEY` et `AUTH_PUBLIC_BASE_URL` doivent être renseignés. `TOTP_ENCRYPTION_KEY` doit être une clé Fernet dédiée et `AUTH_PUBLIC_BASE_URL` doit utiliser HTTPS. Une modification de `JWT_SIGNING_KEY` invalide volontairement les JWT existants : le retour arrière consiste à restaurer l'ancienne valeur pendant la fenêtre de réversibilité prévue.
+En production, `DJANGO_SECRET_KEY`, `JWT_SIGNING_KEY`, `JWT_AUDIENCE`, `JWT_ISSUER`, `ALLOWED_HOSTS`, `TOTP_ENCRYPTION_KEY` et `AUTH_PUBLIC_BASE_URL` doivent être renseignés. La configuration du SGBD reste indépendante du profil de production : SQLite demeure le fallback si `DB_ENGINE` et `DB_NAME` sont absents, tandis qu'un backend serveur doit être sélectionné par `DB_ENGINE` et nommé par `DB_NAME`. Pour une charge métier concurrente, un SGBD serveur doit être configuré et validé avant déploiement. `TOTP_ENCRYPTION_KEY` doit être une clé Fernet dédiée et `AUTH_PUBLIC_BASE_URL` doit utiliser HTTPS. Une modification de `JWT_SIGNING_KEY` invalide volontairement les JWT existants : le retour arrière consiste à restaurer l'ancienne valeur pendant la fenêtre de réversibilité prévue.
 
 Pour générer une clé Fernet locale : `poetry run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
 
@@ -246,4 +266,34 @@ poetry run python manage.py migrate
 poetry run python manage.py makemigrations --check --dry-run
 poetry run python manage.py spectacular --file openapi-v07.yaml --validate
 poetry run pytest vehicles/tests -v
+```
+
+## V07.1 — Enterprise Stabilization & Security Hardening
+
+V07.1 consolide les fondations des vagues précédentes sans introduire de SaaS/multi-tenant ni anticiper les agrégats métier de V08 et V09.
+
+- **Temps 1 — Security & Access Control :** RBAC, acteurs système, Django Admin, confidentialité des données financières et configuration de production. Voir `docs/README-V07.1-1.md`.
+- **Temps 2 — Financial & Data Integrity :** opérations de recouvrement atomiques, invariants financiers, protection des historiques, approbation transactionnelle des ventes legacy, cohérence des réservations et inventaires. Voir `docs/V07.1-TIME-2-FINANCIAL-DATA-INTEGRITY.md`.
+- **Temps 3 — Platform Reliability :** stockage documentaire, Transactional Outbox, reprise des notifications et fiabilité de l'audit (à réaliser).
+- **Validation finale :** tests complets, migrations, OpenAPI et non-régression multi-applications (à réaliser après les trois temps).
+
+### Validation du Temps 2
+
+Les tests utilisent le moteur sélectionné dans `.env` : SQLite par défaut, ou PostgreSQL lorsque `DB_ENGINE=postgresql`. Il n'existe pas de second module de settings ni de variables `TEST_POSTGRES_*` à maintenir.
+
+```powershell
+# Suite générale : utilise le moteur sélectionné dans .env
+poetry run pytest -q
+
+# Contrôles de cohérence des migrations et des settings
+poetry run python manage.py makemigrations --check --dry-run --settings=config.settings.test
+poetry run python manage.py check --settings=config.settings.test
+poetry run python manage.py migrate --plan --settings=config.settings.test
+```
+
+Pour lancer explicitement les tests de concurrence PostgreSQL, vérifier d'abord le moteur actif. Cette pré-vérification fait échouer la commande si SQLite est sélectionné, au lieu de laisser les tests PostgreSQL être simplement ignorés :
+
+```powershell
+poetry run python -c "import os; os.environ.setdefault('DJANGO_SETTINGS_MODULE','config.settings.test'); import django; django.setup(); from django.db import connection; assert connection.vendor == 'postgresql', f'PostgreSQL requis, moteur actif : {connection.vendor}'"
+poetry run pytest -q receivables/tests/test_postgres_concurrency.py vehicles/tests/test_postgres_concurrency.py
 ```

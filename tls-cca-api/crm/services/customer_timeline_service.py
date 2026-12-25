@@ -1,5 +1,8 @@
 """Build a customer activity timeline from existing audit events."""
 
+from django.db.models import CharField
+from django.db.models.functions import Cast
+
 from audit.models import AuditEvent
 from crm.models import Customer
 from sales.models import CreditSale
@@ -62,16 +65,25 @@ class CustomerTimelineService:
             action__in=cls.PORTFOLIO_ACTIONS,
         )
 
-        sale_ids = CreditSale.objects.filter(customer=customer).values_list("pk", flat=True)
+        # AuditEvent.resource_id is a text field. Cast the numeric primary keys
+        # inside the subqueries instead of comparing varchar to bigint (which
+        # PostgreSQL does not support), while keeping filtering in the database.
+        sale_ids = (
+            CreditSale.objects.filter(customer=customer)
+            .annotate(resource_id_text=Cast("pk", output_field=CharField()))
+            .values_list("resource_id_text", flat=True)
+        )
         sale_events = AuditEvent.objects.filter(
             resource_type="CreditSale",
             resource_id__in=sale_ids,
             action__in=cls.SALE_ACTIONS,
         )
 
-        recovery_ids = Recovery.objects.filter(
-            term__debt__sale__customer=customer,
-        ).values_list("pk", flat=True)
+        recovery_ids = (
+            Recovery.objects.filter(term__debt__sale__customer=customer)
+            .annotate(resource_id_text=Cast("pk", output_field=CharField()))
+            .values_list("resource_id_text", flat=True)
+        )
         recovery_events = AuditEvent.objects.filter(
             resource_type="Recovery",
             resource_id__in=recovery_ids,
